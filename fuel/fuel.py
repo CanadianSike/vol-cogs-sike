@@ -7,7 +7,7 @@ Commands:
   ?fuelboard    server leaderboard: avg mpg, best tank, or total spend
   ?fuelundo     undo one of your recent imports (pick it from a menu)
   ?fuelsetup    owner-only database panel
-  ?scoreboard   owner-only: pinned mileage scoreboard (setup/interval/count/stop)
+  ?scoreboard   owner-only: pinned scoreboard — distance + economy boards
 """
 
 import datetime
@@ -478,35 +478,49 @@ class Fuel(commands.Cog):
         self._scoreboard_loop.cancel()
 
     async def _compute_scoreboard(self):
-        """Rank users by total distance driven. Returns list of (user_id, dist, fillups)."""
+        """Rank users two ways in one DB pass.
+
+        Returns (dist_rankings, eco_rankings) where:
+          dist_rankings = [(user_id, total_dist_mi, fillups), ...] sorted desc
+          eco_rankings  = [(user_id, avg_mpg_or_mpge, tanks), ...] sorted desc
+        EV tanks are normalised to MPGe (mi/kWh × 33.7) so gas and EV
+        share one efficiency board, matching ?fuelboard.
+        """
         grouped = await self.db.fetch_all_fuel_data()
         if not grouped:
-            return []
-        rankings = []
+            return [], []
+        dist_rankings = []
+        eco_rankings = []
         for user_id, data in grouped.items():
-            total_dist = 0.0
+            total_dist = total_fuel = 0.0
             fillups = 0
+            tanks_n = 0
             for veh in data["vehicles"].values():
                 rows = veh["logs"]
+                is_ev = veh["fuel_unit"] == "kWh"
                 tanks = compute_tanks(rows, veh["dist_unit"], veh["fuel_unit"])
                 for t in tanks:
                     if t:
                         total_dist += t["dist_mi"]
+                        energy = t["fuel_gal"] / MPGE_KWH if is_ev else t["fuel_gal"]
+                        total_fuel += energy
+                        tanks_n += 1
                 fillups += sum(1 for r in rows if r["is_full"])
             if total_dist > 0:
-                rankings.append((user_id, total_dist, fillups))
-        rankings.sort(key=lambda x: x[1], reverse=True)
-        return rankings
+                dist_rankings.append((user_id, total_dist, fillups))
+            if tanks_n >= MIN_TANKS_FOR_BOARD and total_fuel > 0:
+                eco_rankings.append((user_id, total_dist / total_fuel, tanks_n))
+        dist_rankings.sort(key=lambda x: x[1], reverse=True)
+        eco_rankings.sort(key=lambda x: x[1], reverse=True)
+        return dist_rankings, eco_rankings
 
-    async def _build_scoreboard_embed(self):
-        """Build the embed for the pinned scoreboard message."""
-        count = await self.config.sb_count()
-        interval = await self.config.sb_interval_hours()
-        rankings = await self._compute_scoreboard()
-
+    async def _scoreboard_lines(self, rankings, fmt):
+        """Render ranked entries as medal lines, resolving display names."""
         medals = ["🥇", "🥈", "🥉"]
+        count = await self.config.sb_count()
         lines = []
-        for i, (user_id, dist, fillups) in enumerate(rankings[:count]):
+        for i, entry in enumerate(rankings[:count]):
+            user_id = entry[0]
             user = self.bot.get_user(user_id)
             if user is None:
                 try:
@@ -515,18 +529,43 @@ class Fuel(commands.Cog):
                     user = None
             name = user.display_name if user else f"User {user_id}"
             medal = medals[i] if i < 3 else f"**{i + 1}.**"
-            lines.append(f"{medal} {name} — **{dist:,.0f} mi** · {fillups} fill-ups")
+            lines.append(f"{medal} {name} — {fmt(entry)}")
+        return lines
 
-        if not lines:
-            lines = ["*No fuel data yet — import a CSV with `?fuelimport`*"]
+    async def _build_scoreboard_embed(self):
+        """Build the two-panel scoreboard embed (distance + economy)."""
+        interval = await self.config.sb_interval_hours()
+        dist_rankings, eco_rankings = await self._compute_scoreboard()
+
+        dist_lines = await self._scoreboard_lines(
+            dist_rankings, lambda e: f"**{e[1]:,.0f} mi** · {e[2]} fill-ups"
+        )
+        eco_lines = await self._scoreboard_lines(
+            eco_rankings, lambda e: f"**{e[1]:.1f} MPG/MPGe** · {e[2]} tanks"
+        )
+
+        empty = "*No data yet — import a CSV with `?fuelimport`*"
+        if not dist_lines:
+            dist_lines = [empty]
+        if not eco_lines:
+            eco_lines = [empty]
 
         now = datetime.datetime.now(datetime.timezone.utc)
         footer = f"Updates every {interval:g}h · last: {now:%b %d, %Y %H:%M} UTC"
 
         embed = discord.Embed(
-            title="🏁 Fuel Scoreboard — Top Drivers by Mileage",
-            description="\n".join(lines),
+            title="🏁 Fuel Scoreboard",
             color=discord.Color.green(),
+        )
+        embed.add_field(
+            name="📏 Distance Driven",
+            value="\n".join(dist_lines),
+            inline=False,
+        )
+        embed.add_field(
+            name="⚡ Best Economy",
+            value="\n".join(eco_lines),
+            inline=False,
         )
         embed.set_footer(text=footer)
         return embed
@@ -555,7 +594,7 @@ class Fuel(commands.Cog):
     @commands.group(name="scoreboard", invoke_without_command=True)
     @commands.is_owner()
     async def scoreboard(self, ctx):
-        """Fuel scoreboard — pinned message with top drivers by mileage."""
+        """Fuel scoreboard — pinned message: top drivers by distance + economy."""
         ch_id = await self.config.sb_channel_id()
         msg_id = await self.config.sb_message_id()
         interval = await self.config.sb_interval_hours()
