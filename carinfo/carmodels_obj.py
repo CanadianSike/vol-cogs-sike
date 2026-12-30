@@ -93,6 +93,22 @@ class GarageView(discord.ui.View):
             return False
         return True
 
+    async def _reject_and_reset(self, interaction):
+        """A non-owner poked one of the dropdowns. Tell them off (only they
+        see it) AND re-render the shared message from the owner's saved state,
+        so their pick doesn't stick on screen for everyone. Red prefix
+        commands can't post ephemeral flow messages, so this is the best we
+        can do about stray selections."""
+        await interaction.response.send_message(
+            "This isn't your garage flow — run `?caradd` for your own car.",
+            ephemeral=True,
+        )
+        try:
+            await interaction.message.edit(view=type(self)(self.car))
+        except discord.HTTPException:
+            pass
+        return False
+
     async def _close_flow(self, interaction):
         """Strip the buttons from the flow message once it's done."""
         try:
@@ -127,50 +143,177 @@ class CarBrands(GarageView):
 #*************************************************************************************************
 # Mazda model + engine selection
 #*************************************************************************************************
+# Engine options per model — generation-aware. MZR-era and Skyactiv-era cars
+# are separate entries and every engine is tagged with its family, so an MZR
+# motor is never confused with a Skyactiv one. Changing the model resets the
+# engine pick (the old engine may not fit the new model).
+MAZDA_MODEL_DESC = {
+    "Mazda 2": "Subcompact — gas or diesel",
+    "Mazda 3 (Skyactiv · 2014+)": "BM/BP — Skyactiv-G/D motors",
+    "Mazda 3 (MZR · 2004-13)": "BK/BL — MZR motors, Mazdaspeed 3",
+    "Mazda 6 (Skyactiv · 2013-24)": "GJ — Skyactiv-G/D motors",
+    "Mazda 6 (MZR · 2003-12)": "GG/GH — MZR motors, Mazdaspeed 6",
+    "Miata (Skyactiv · ND 2016+)": "ND chassis — Skyactiv-G",
+    "Miata (MZR · NC 2006-15)": "NC chassis — 2.0L MZR",
+    "MX-30": "Electric crossover",
+    "CX-3": "Subcompact SUV",
+    "CX-30": "CX-3's big brother",
+    "CX-5": "Compact SUV",
+    "CX-50": "Midsize SUV",
+    "CX-70": "Two-row CX-90 sibling",
+    "CX-9": "Full-size 3-row SUV",
+    "CX-90": "Full-size 3-row SUV",
+}
+MAZDA_ENGINES = {
+    "Mazda 2": [
+        ("1.5L Skyactiv-G", "gasoline"),
+        ("1.5L Skyactiv-D", "turbo diesel"),
+    ],
+    "Mazda 3 (Skyactiv · 2014+)": [
+        ("2.0L Skyactiv-G", "gasoline"),
+        ("2.5L Skyactiv-G", "gasoline"),
+        ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
+        ("1.8L Skyactiv-D", "turbo diesel"),
+    ],
+    "Mazda 3 (MZR · 2004-13)": [
+        ("2.0L MZR", "LF · naturally aspirated"),
+        ("2.5L MZR", "L5-VE · naturally aspirated"),
+        ("2.3L Turbo MZR", "L3-VDT DISI · Mazdaspeed 3"),
+    ],
+    "Mazda 6 (Skyactiv · 2013-24)": [
+        ("2.5L Skyactiv-G", "gasoline"),
+        ("2.2L Skyactiv-D", "turbo diesel"),
+    ],
+    "Mazda 6 (MZR · 2003-12)": [
+        ("2.3L MZR", "L3 · naturally aspirated"),
+        ("2.5L MZR", "L5-VE · naturally aspirated"),
+        ("3.0L V6", "naturally aspirated"),
+        ("3.7L V6", "Ford Duratec V6 · naturally aspirated"),
+        ("2.3L Turbo MZR", "L3-VDT DISI · Mazdaspeed 6"),
+    ],
+    "Miata (MZR · NC 2006-15)": [
+        ("2.0L MZR", "LF · naturally aspirated"),
+    ],
+    "Miata (Skyactiv · ND 2016+)": [
+        ("1.5L Skyactiv-G", "gasoline"),
+        ("2.0L Skyactiv-G", "gasoline"),
+    ],
+    "MX-30": [
+        ("Electric", "battery electric"),
+    ],
+    "CX-3": [
+        ("2.0L Skyactiv-G", "gasoline"),
+    ],
+    "CX-30": [
+        ("2.0L Skyactiv-G", "gasoline"),
+    ],
+    "CX-5": [
+        ("2.5L Skyactiv-G", "gasoline"),
+        ("2.2L Skyactiv-D", "turbo diesel"),
+    ],
+    "CX-50": [
+        ("2.5L Skyactiv-G", "gasoline"),
+        ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
+    ],
+    "CX-70": [
+        ("3.3L Turbo I6", "e-Skyactiv G · mild hybrid"),
+        ("2.5L PHEV", "plug-in hybrid"),
+        ("3.3L Turbo Diesel I6", "e-Skyactiv D"),
+    ],
+    "CX-9": [
+        ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
+    ],
+    "CX-90": [
+        ("3.3L Turbo I6", "e-Skyactiv G · mild hybrid"),
+        ("2.5L PHEV", "plug-in hybrid"),
+        ("3.3L Turbo Diesel I6", "e-Skyactiv D"),
+    ],
+}
+
+
 class MazdaList(GarageView):
-    # Mazda Car Model Selection.
-    @discord.ui.select(placeholder="Select your Model", options=[
-        discord.SelectOption(label="Mazda 2", description="Subcompact sedan/hatchback"),
-        discord.SelectOption(label="Mazda 3", description="Compact sedan/hatchback"),
-        discord.SelectOption(label="Mazda 6", description="Midsize sedan"),
-        discord.SelectOption(label="Miata", description="Sports car"),
-        # Mazda SUV Model Selection.
-        discord.SelectOption(label="CX-3", description="Subcompact SUV"),
-        discord.SelectOption(label="CX-30", description="Compact SUV"),
-        discord.SelectOption(label="CX-5", description="Midsize SUV"),
-        discord.SelectOption(label="CX-50", description="Midsize SUV"),
-        discord.SelectOption(label="CX-9", description="Full-size SUV"),
-        discord.SelectOption(label="CX-90", description="Full-size SUV")])
-    async def model_select_callback(self, interaction: discord.Interaction, select: discord.ui.Select):
+    """Mazda model + engine selection.
+
+    Generation-aware: MZR-era and Skyactiv-era cars are separate entries and
+    every engine is tagged with its family. Built dynamically (like
+    ToyotaList) — the engine dropdown only shows engines that fit the selected
+    model, and changing the model resets the engine pick.
+    """
+
+    def __init__(self, car_obj):
+        super().__init__(car_obj)
+
+        model_select = discord.ui.Select(
+            placeholder="Select your Model",
+            options=[
+                discord.SelectOption(
+                    label=model,
+                    description=desc,
+                    default=(model == car_obj.model),
+                )
+                for model, desc in MAZDA_MODEL_DESC.items()
+            ],
+        )
+        model_select.callback = self._on_model
+        self.model_select = model_select
+        self.add_item(model_select)
+
+        engines = MAZDA_ENGINES.get(car_obj.model)
+        if engines:
+            engine_select = discord.ui.Select(
+                placeholder=f"Select engine size — {car_obj.model}",
+                options=[
+                    discord.SelectOption(
+                        label=label,
+                        description=blurb,
+                        default=(label == car_obj.engine_size),
+                    )
+                    for label, blurb in engines
+                ],
+            )
+            engine_select.callback = self._on_engine
+            self.engine_select = engine_select
+            self.add_item(engine_select)
+
+        back = discord.ui.Button(
+            label="Go back", style=discord.ButtonStyle.secondary
+        )
+        back.callback = self._on_back
+        self.add_item(back)
+
+        if engines:
+            confirm = discord.ui.Button(
+                label="Confirm", style=discord.ButtonStyle.success
+            )
+            confirm.callback = self._on_confirm
+            self.add_item(confirm)
+
+    async def _on_model(self, interaction):
         if not await self._check_member(interaction):
             return
-        self.car.model = select.values[0]  # Store selected model for later use
-        await interaction.response.defer()  # Stops the spinner; no extra message
+        picked = self.model_select.values[0]
+        if picked != self.car.model:
+            self.car.model = picked
+            self.car.engine_size = None  # old engine may not fit the new model
+        await interaction.response.edit_message(
+            content=f"**{picked}** selected — pick an engine size:",
+            view=MazdaList(self.car),
+        )
 
-    # Engine Size Selection.
-    @discord.ui.select(placeholder="Select engine size", options=[
-        discord.SelectOption(label="1.5L", description="1.5L engine option"),
-        discord.SelectOption(label="2.0L", description="2.0L engine option"),
-        discord.SelectOption(label="2.5L", description="2.5L engine option"),
-        discord.SelectOption(label="2.5L Turbo", description="2.5L Turbo engine option")])
-    async def engine_select_callback(self, interaction: discord.Interaction, select: discord.ui.Select):
+    async def _on_engine(self, interaction):
         if not await self._check_member(interaction):
             return
-        self.car.engine_size = select.values[0]  # Store selected engine for later use
+        self.car.engine_size = self.engine_select.values[0]
         await interaction.response.defer()  # Stops the spinner; no extra message
 
-    # Back button to return to model selection view
-    @discord.ui.button(label="Go back", style=discord.ButtonStyle.secondary)
-    async def back_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def _on_back(self, interaction):
         if not await self._check_member(interaction):
             return
         await interaction.response.edit_message(
             content="Pick your car brand:", view=CarBrands(self.car)
         )
 
-    # Confirm button to finalize selection and move on to tune status.
-    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success)
-    async def confirm_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def _on_confirm(self, interaction):
         if not await self._check_member(interaction):
             return
         if self.car.model is None or self.car.engine_size is None:
@@ -205,9 +348,9 @@ TOYOTA_ENGINES = {
 class ToyotaList(GarageView):
     """Toyota model + engine selection.
 
-    Built dynamically (unlike MazdaList's static selects): the engine
-    dropdown only shows engines for the currently selected model. Before
-    a model is picked there is no engine dropdown and no Confirm.
+    Built dynamically (same pattern as MazdaList): the engine dropdown only
+    shows engines for the currently selected model. Before a model is picked
+    there is no engine dropdown and no Confirm.
     """
 
     def __init__(self, car_obj):
