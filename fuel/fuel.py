@@ -172,7 +172,7 @@ class Fuel(commands.Cog):
                     f"⛽ Avg {_mpg_str(s['avg_mpg'], report['fuel_unit'])} · "
                     f"spent {_fmt_money(s['total_spend'])}"
                 )
-        await ctx.followup.send("\n".join(lines) if lines else "Nothing to import.")
+        await ctx.reply("\n".join(lines) if lines else "Nothing to import.")
 
     @commands.command(name="fuel")
     async def fuel(self, ctx):
@@ -233,7 +233,7 @@ class Fuel(commands.Cog):
                 value=value[:1024],
                 inline=False,
             )
-        await ctx.followup.send(embed=embed)
+        await ctx.reply(embed=embed)
 
     @commands.command(name="fuelstats", aliases=["fuelstat"])
     async def fuelstats(self, ctx, vehicle: str = None):
@@ -298,7 +298,7 @@ class Fuel(commands.Cog):
                 f"**Spent:** {_fmt_money(s['total_spend'])}"
             )
             embed.add_field(name=f"🚗 {veh['name']}", value="\n".join(lines), inline=False)
-        await ctx.followup.send(embed=embed)
+        await ctx.reply(embed=embed)
 
     @commands.command(name="fuelboard", aliases=["fuelcomp"])
     async def fuelboard(self, ctx, mode: str = "avg"):
@@ -354,8 +354,10 @@ class Fuel(commands.Cog):
             title = "⛽ Average MPG"
 
         if not entries:
-            await ctx.followup.send("No eligible entries yet (need at least "
-                                    f"{MIN_TANKS_FOR_BOARD} computed tanks).")
+            await ctx.reply(
+                "No eligible entries yet (need at least "
+                f"{MIN_TANKS_FOR_BOARD} computed tanks)."
+            )
             return
 
         # Resolve display names
@@ -386,7 +388,7 @@ class Fuel(commands.Cog):
             rank = next((i for i, e in enumerate(entries) if e[0] == own_id), None)
             if rank is not None:
                 embed.set_footer(text=f"you're #{rank + 1} of {len(entries)}")
-        await ctx.followup.send(embed=embed)
+        await ctx.reply(embed=embed)
 
     @commands.command(name="fuelsetup", hidden=True)
     @commands.is_owner()
