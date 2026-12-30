@@ -15,7 +15,7 @@ import discord
 from discord import ui, app_commands
 from redbot.core import commands, Config
 
-from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm, ModPicker, _car_label, _car_emoji
+from .carmodels_obj import UserCarInfo, CarAddStart, ScrapConfirm, ModPicker, _car_label, _car_emoji
 from .database_obj import (
     CarDatabase,
     DatabaseNotConfigured,
@@ -82,10 +82,14 @@ class CarInfo(commands.Cog):
 
     @commands.command(name="caradd")
     async def caradd(self, ctx):
-        """Add a car to your garage (interactive)."""
+        """Add a car to your garage (interactive — private flow)."""
         grab_user = UserCarInfo(ctx.author.id, self.db)
-        view = CarBrands(car_obj=grab_user)
-        await ctx.send("Pick your car brand:", view=view)
+        view = CarAddStart(car_obj=grab_user)
+        await ctx.send(
+            "Click **Start** to add a car — the brand/model/engine dropdowns "
+            "will be private (only you will see them).",
+            view=view,
+        )
 
     @commands.command(name="garage", aliases=["carlist"])
     async def garage(self, ctx):

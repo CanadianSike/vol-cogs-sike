@@ -141,6 +141,42 @@ class CarBrands(GarageView):
 
 
 #*************************************************************************************************
+# Private flow gate — ?caradd posts this one public message; the real dropdowns
+# go out ephemerally so only the invoking member ever sees (or fumbles) them.
+#*************************************************************************************************
+class CarAddStart(GarageView):
+    """Public 'click to start' gate for ?caradd.
+
+    A prefix command has no interaction, so it can't post an ephemeral flow
+    message directly. This view is the one public message: when the owner
+    clicks Start (which *is* an interaction), the actual brand/model/engine
+    dropdowns are sent ephemerally — invisible to everyone else, so nobody
+    can watch or stray-pick their way through someone else's garage flow.
+    """
+
+    @discord.ui.button(label="Start", style=discord.ButtonStyle.success, emoji="🚗")
+    async def start_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id != self.car.user_id:
+            await interaction.response.send_message(
+                "This isn't your garage flow — run `?caradd` for your own car.",
+                ephemeral=True,
+            )
+            return
+        # Owner clicked: hand them the real flow, privately.
+        await interaction.response.send_message(
+            "Pick your car brand:", view=CarBrands(self.car), ephemeral=True
+        )
+        # Retire the public start button so it can't be re-clicked or poked.
+        try:
+            await interaction.message.edit(
+                content="Flow started — the selection dropdowns are only visible to you.",
+                view=discord.ui.View(),
+            )
+        except discord.HTTPException:
+            pass
+
+
+#*************************************************************************************************
 # Mazda model + engine selection
 #*************************************************************************************************
 # Engine options per model — generation-aware. MZR-era and Skyactiv-era cars
