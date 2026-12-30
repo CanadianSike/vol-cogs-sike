@@ -184,24 +184,31 @@ class CarAddStart(GarageView):
 # motor is never confused with a Skyactiv one. Changing the model resets the
 # engine pick (the old engine may not fit the new model).
 MAZDA_MODEL_DESC = {
-    "Mazda 2": "Subcompact — gas or diesel",
+    "Mazda 2 (MZR · 2007-14)": "DY/DE — 1.3/1.5 L MZR",
+    "Mazda 2 (Skyactiv · 2014+)": "DJ — Skyactiv-G/D",
     "Mazda 3 (Skyactiv · 2014+)": "BM/BP — Skyactiv-G/D motors",
     "Mazda 3 (MZR · 2004-13)": "BK/BL — MZR motors, Mazdaspeed 3",
     "Mazda 6 (Skyactiv · 2013-24)": "GJ — Skyactiv-G/D motors",
     "Mazda 6 (MZR · 2003-12)": "GG/GH — MZR motors, Mazdaspeed 6",
     "Miata (Skyactiv · ND 2016+)": "ND chassis — Skyactiv-G",
-    "Miata (MZR · NC 2006-15)": "NC chassis — 2.0L MZR",
+    "Miata (MZR · NC 2006-15)": "NC chassis — 1.8/2.0 L MZR",
     "MX-30": "Electric crossover",
+    "MPV (2000-06)": "LW — FWD minivan, Duratec V6",
     "CX-3": "Subcompact SUV",
     "CX-30": "CX-3's big brother",
     "CX-5": "Compact SUV",
     "CX-50": "Midsize SUV",
+    "CX-7 (2007-12)": "ER — midsize crossover, MZR turbo",
     "CX-70": "Two-row CX-90 sibling",
     "CX-9": "Full-size 3-row SUV",
     "CX-90": "Full-size 3-row SUV",
 }
 MAZDA_ENGINES = {
-    "Mazda 2": [
+    "Mazda 2 (MZR · 2007-14)": [
+        ("1.3L MZR", "ZJ-VE · naturally aspirated"),
+        ("1.5L MZR", "ZY-VE · naturally aspirated"),
+    ],
+    "Mazda 2 (Skyactiv · 2014+)": [
         ("1.5L Skyactiv-G", "gasoline"),
         ("1.5L Skyactiv-D", "turbo diesel"),
     ],
@@ -210,11 +217,14 @@ MAZDA_ENGINES = {
         ("2.5L Skyactiv-G", "gasoline"),
         ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
         ("1.8L Skyactiv-D", "turbo diesel"),
+        ("2.2L Skyactiv-D", "SH-VPTR · turbo diesel"),
     ],
     "Mazda 3 (MZR · 2004-13)": [
         ("2.0L MZR", "LF · naturally aspirated"),
         ("2.5L MZR", "L5-VE · naturally aspirated"),
         ("2.3L Turbo MZR", "L3-VDT DISI · Mazdaspeed 3"),
+        ("2.0L MZR-CD", "RF · turbo diesel · Europe"),
+        ("2.2L MZR-CD", "R2 · turbo diesel · Europe"),
     ],
     "Mazda 6 (Skyactiv · 2013-24)": [
         ("2.5L Skyactiv-G", "gasoline"),
@@ -226,8 +236,11 @@ MAZDA_ENGINES = {
         ("3.0L V6", "naturally aspirated"),
         ("3.7L V6", "Ford Duratec V6 · naturally aspirated"),
         ("2.3L Turbo MZR", "L3-VDT DISI · Mazdaspeed 6"),
+        ("2.0L MZR-CD", "RF · turbo diesel · Europe"),
+        ("2.2L MZR-CD", "R2 · turbo diesel · Europe"),
     ],
     "Miata (MZR · NC 2006-15)": [
+        ("1.8L MZR", "L8-DE · naturally aspirated · Europe"),
         ("2.0L MZR", "LF · naturally aspirated"),
     ],
     "Miata (Skyactiv · ND 2016+)": [
@@ -237,6 +250,10 @@ MAZDA_ENGINES = {
     "MX-30": [
         ("Electric", "battery electric"),
     ],
+    "MPV (2000-06)": [
+        ("2.5L V6", "Ford Duratec · 170 hp"),
+        ("3.0L V6", "Ford Duratec · 200 hp"),
+    ],
     "CX-3": [
         ("2.0L Skyactiv-G", "gasoline"),
     ],
@@ -245,11 +262,17 @@ MAZDA_ENGINES = {
     ],
     "CX-5": [
         ("2.5L Skyactiv-G", "gasoline"),
+        ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
         ("2.2L Skyactiv-D", "turbo diesel"),
     ],
     "CX-50": [
         ("2.5L Skyactiv-G", "gasoline"),
         ("2.5L Turbo Skyactiv-G", "turbocharged gasoline"),
+    ],
+    "CX-7 (2007-12)": [
+        ("2.3L Turbo MZR", "L3-VDT DISI · 244 hp"),
+        ("2.5L MZR", "L5-VE · naturally aspirated"),
+        ("2.2L MZR-CD", "R2 · turbo diesel · Europe"),
     ],
     "CX-70": [
         ("3.3L Turbo I6", "e-Skyactiv G · mild hybrid"),
