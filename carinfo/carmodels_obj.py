@@ -91,7 +91,10 @@ class CarBrands(GarageView):
     async def toyota_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await self._check_member(interaction):
             return
-        await interaction.response.send_message("Sorry, eh", ephemeral=True)
+        self.car.vendor = "Toyota"
+        await interaction.response.edit_message(
+            content="Pick your Toyota model:", view=ToyotaList(self.car)
+        )
 
 
 #*************************************************************************************************
@@ -141,6 +144,115 @@ class MazdaList(GarageView):
     # Confirm button to finalize selection and move on to tune status.
     @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success)
     async def confirm_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        if self.car.model is None or self.car.engine_size is None:
+            await interaction.response.send_message(
+                "Please select both a model and an engine.", ephemeral=True
+            )
+            return
+        await interaction.response.edit_message(
+            content="Are you currently tuned?", view=IsTunedButtons(self.car)
+        )
+
+
+#*************************************************************************************************
+# Toyota model + engine selection
+#*************************************************************************************************
+# Engine options per model — the engine dropdown only offers engines that
+# actually fit the selected model, and changing the model resets the pick.
+TOYOTA_MODEL_DESC = {
+    "GR Corolla": "Hot hatch — 3-cylinder turbo",
+    "Corolla": "Compact sedan/hatchback",
+    "Tacoma": "Midsize pickup",
+    "4Runner": "Midsize SUV",
+}
+TOYOTA_ENGINES = {
+    "GR Corolla": ["1.6L Turbo"],
+    "Corolla": ["1.8L", "2.0L"],
+    "Tacoma": ["2.4L Turbo", "3.5L V6"],
+    "4Runner": ["2.4L Turbo", "4.0L V6"],
+}
+
+
+class ToyotaList(GarageView):
+    """Toyota model + engine selection.
+
+    Built dynamically (unlike MazdaList's static selects): the engine
+    dropdown only shows engines for the currently selected model. Before
+    a model is picked there is no engine dropdown and no Confirm.
+    """
+
+    def __init__(self, car_obj):
+        super().__init__(car_obj)
+
+        model_select = discord.ui.Select(
+            placeholder="Select your Model",
+            options=[
+                discord.SelectOption(
+                    label=model,
+                    description=desc,
+                    default=(model == car_obj.model),
+                )
+                for model, desc in TOYOTA_MODEL_DESC.items()
+            ],
+        )
+        model_select.callback = self._on_model
+        self.add_item(model_select)
+
+        engines = TOYOTA_ENGINES.get(car_obj.model)
+        if engines:
+            engine_select = discord.ui.Select(
+                placeholder=f"Select engine size — {car_obj.model}",
+                options=[
+                    discord.SelectOption(
+                        label=e, description=f"{e} engine option"
+                    )
+                    for e in engines
+                ],
+            )
+            engine_select.callback = self._on_engine
+            self.add_item(engine_select)
+
+        back = discord.ui.Button(
+            label="Go back", style=discord.ButtonStyle.secondary
+        )
+        back.callback = self._on_back
+        self.add_item(back)
+
+        if engines:
+            confirm = discord.ui.Button(
+                label="Confirm", style=discord.ButtonStyle.success
+            )
+            confirm.callback = self._on_confirm
+            self.add_item(confirm)
+
+    async def _on_model(self, interaction, select):
+        if not await self._check_member(interaction):
+            return
+        picked = select.values[0]
+        if picked != self.car.model:
+            self.car.model = picked
+            self.car.engine_size = None  # old engine may not fit the new model
+        await interaction.response.edit_message(
+            content=f"**{picked}** selected — pick an engine size:",
+            view=ToyotaList(self.car),
+        )
+
+    async def _on_engine(self, interaction, select):
+        if not await self._check_member(interaction):
+            return
+        self.car.engine_size = select.values[0]
+        await interaction.response.defer()  # Stops the spinner; no extra message
+
+    async def _on_back(self, interaction, button):
+        if not await self._check_member(interaction):
+            return
+        await interaction.response.edit_message(
+            content="Pick your car brand:", view=CarBrands(self.car)
+        )
+
+    async def _on_confirm(self, interaction, button):
         if not await self._check_member(interaction):
             return
         if self.car.model is None or self.car.engine_size is None:
