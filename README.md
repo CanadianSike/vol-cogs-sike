@@ -35,7 +35,7 @@ Garage tracker: members add their cars, log mods and tune revisions, and browse 
 
 | Command | What it does |
 |---|---|
-| `?caradd` | Add a car — guided make → model → year flow with buttons and dropdowns |
+| `?caradd` | Add a car — guided make → model → year flow with buttons and dropdowns, ending in a yes/no prompt to add mods right away |
 | `?garage` *(alias `?carlist`)* | List your cars: body-style emoji, mods, tune revision, tuned status |
 | `?carremove` | Remove a car from your garage (confirm step) |
 | `?carrev <model> <rev>` | Update a car's tune revision — e.g. `?carrev Mazda3 1.1`. Hybrid: also works as `/carrev` |

@@ -26,6 +26,7 @@ class UserCarInfo:
 async def _save_car_entry(interaction, car_obj):
     """Save the in-progress car; reports the result in exactly one message.
 
+    On a successful add, follows up with the mods yes/no prompt.
     The caller must defer(ephemeral=True) first.
     """
     try:
@@ -42,12 +43,38 @@ async def _save_car_entry(interaction, car_obj):
             "added to your garage!",
             ephemeral=True,
         )
+        await _offer_mods(interaction, car_obj)
     else:
         await interaction.followup.send(
             "That car is already in your garage — nothing added.",
             ephemeral=True,
         )
     return True
+
+
+async def _offer_mods(interaction, car_obj):
+    """After a fresh add: ask (ephemerally) whether to mod the car right away.
+
+    The car now exists in the DB, so look up its id — vendor+model+engine
+    is unique per user — and hand ModPicker a real car dict.
+    """
+    cars = await car_obj.db.get_cars(car_obj.user_id)
+    car = next(
+        (
+            c for c in cars
+            if c["vendor"] == car_obj.vendor
+            and c["model"] == car_obj.model
+            and c["engine_size"] == car_obj.engine_size
+        ),
+        None,
+    )
+    if car is None:
+        return
+    await interaction.followup.send(
+        content=f"🔧 Want to add mods to **{_car_label(car)}** now?",
+        view=AddModsPrompt(car_obj, car),
+        ephemeral=True,
+    )
 
 
 class GarageView(discord.ui.View):
@@ -323,6 +350,39 @@ class TuneRevisionInput(discord.ui.Modal, title="Tune Revision Input"):
 
 
 #*************************************************************************************************
+# Post-save mods prompt (!caradd)
+#*************************************************************************************************
+class AddModsPrompt(GarageView):
+    """Yes/no after the car is saved — jump straight into the mod picker."""
+
+    def __init__(self, car_obj, saved_car):
+        super().__init__(car_obj)
+        self.saved_car = saved_car
+
+    @discord.ui.button(label="Yes, add mods", style=discord.ButtonStyle.success)
+    async def yes_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        await interaction.response.edit_message(
+            content=(
+                f"Pick mods to add to **{_car_label(self.saved_car)}** "
+                "(multi-select):"
+            ),
+            view=ModPicker(self.car.db, self.car.user_id, self.saved_car, [], "add"),
+        )
+
+    @discord.ui.button(label="No thanks", style=discord.ButtonStyle.secondary)
+    async def no_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        self.stop()
+        await interaction.response.edit_message(
+            content="All set! Add mods later with `?carmodadd`.",
+            view=discord.ui.View(),
+        )
+
+
+#*************************************************************************************************
 # Scrap confirmation (!carremove)
 #*************************************************************************************************
 class ScrapConfirm(discord.ui.View):
@@ -462,9 +522,9 @@ class ModPicker(discord.ui.View):
     caradd flow.
     """
 
-    def __init__(self, cog, user_id, car, mod_names, mode, timeout=300):
+    def __init__(self, db, user_id, car, mod_names, mode, timeout=300):
         super().__init__(timeout=timeout)
-        self.cog = cog
+        self.db = db
         self.user_id = user_id
         self.car = car
         self.mode = mode
@@ -509,7 +569,7 @@ class ModPicker(discord.ui.View):
             if self.mode == "add":
                 added, dupes = [], []
                 for name in self.select.values:
-                    if await self.cog.db.add_mod(self.user_id, self.car["id"], name):
+                    if await self.db.add_mod(self.user_id, self.car["id"], name):
                         added.append(name)
                     else:
                         dupes.append(name)
@@ -525,7 +585,7 @@ class ModPicker(discord.ui.View):
             else:
                 removed = []
                 for name in self.select.values:
-                    if await self.cog.db.delete_mod(self.user_id, self.car["id"], name):
+                    if await self.db.delete_mod(self.user_id, self.car["id"], name):
                         removed.append(name)
                 if removed:
                     msg = (

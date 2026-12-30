@@ -1,7 +1,7 @@
 """Carinfo cog — per-member garage tracking backed by PostgreSQL.
 
 Commands:
-  ?caradd      add a car to your garage (interactive flow)
+  ?caradd      add a car to your garage (interactive flow — brand, model, tune, mods)
   ?garage      show your garage: cars, mods, tune status
   ?carremove   scrap a car from your garage (with confirmation)
   ?carrev      update a car's tune revision (hybrid: prefix and /)
@@ -293,7 +293,7 @@ class CarInfo(commands.Cog):
             car, err = await self._resolve_car(ctx.author.id, model_name)
             if err:
                 return await ctx.send(err)
-            view = ModPicker(self, ctx.author.id, car, [], "add")
+            view = ModPicker(self.db, ctx.author.id, car, [], "add")
             return await ctx.send(
                 f"Pick mods to add to **{_car_label(car)}**:", view=view
             )
@@ -328,7 +328,7 @@ class CarInfo(commands.Cog):
             car = next(c for c in cars if c["id"] == car_id)
             await interaction.response.edit_message(
                 content=f"Pick mods to add to **{_car_label(car)}** (multi-select):",
-                view=ModPicker(self, ctx.author.id, car, [], "add"),
+                view=ModPicker(self.db, ctx.author.id, car, [], "add"),
             )
 
         select.callback = select_callback
@@ -384,7 +384,7 @@ class CarInfo(commands.Cog):
                 return await ctx.send(
                     f"**{_car_label(car)}** has no mods yet — add some with `?carmodadd`."
                 )
-            view = ModPicker(self, ctx.author.id, car, car_mods, "del")
+            view = ModPicker(self.db, ctx.author.id, car, car_mods, "del")
             return await ctx.send(
                 f"Pick mods to remove from **{_car_label(car)}**:", view=view
             )
@@ -433,7 +433,7 @@ class CarInfo(commands.Cog):
                 )
             await interaction.response.edit_message(
                 content=f"Pick mods to remove from **{_car_label(car)}**:",
-                view=ModPicker(self, ctx.author.id, car, car_mods, "del"),
+                view=ModPicker(self.db, ctx.author.id, car, car_mods, "del"),
             )
 
         select.callback = select_callback
