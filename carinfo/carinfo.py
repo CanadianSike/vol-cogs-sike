@@ -6,8 +6,8 @@ Commands:
   ?carremove   scrap a car from your garage (with confirmation)
   ?carrev      update a car's tune revision (hybrid: prefix and /)
   ?cartune     set whether a car is currently tuned (hybrid: prefix and /)
-  ?caraddmod   add a mod to one of your cars
-  ?carmoddel   remove a mod from one of your cars
+  ?caraddmod   add mods to one of your cars (interactive menu, or by hand)
+  ?carmoddel   remove mods from one of your cars (menu, or by hand)
   ?db          owner-only database management panel
 """
 
@@ -15,29 +15,13 @@ import discord
 from discord import ui, app_commands
 from redbot.core import commands, Config
 
-from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm
+from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm, ModPicker, _car_label
 from .database_obj import (
     CarDatabase,
     DatabaseNotConfigured,
     DB_NOT_SET_UP,
     DbPanel,
 )
-
-
-def _car_label(car):
-    """'Mazda 3 2.5L' — the vendor is dropped when the model already
-    starts with it, so 'Mazda' + 'Mazda 3' doesn't render as
-    'Mazda Mazda 3'."""
-    vendor = (car.get("vendor") or "").strip()
-    model = (car.get("model") or "").strip()
-    engine = (car.get("engine_size") or "").strip()
-    if vendor and model.lower().startswith(vendor.lower()):
-        name = model
-    elif vendor:
-        name = f"{vendor} {model}"
-    else:
-        name = model
-    return f"{name} {engine}".strip()
 
 
 class CarInfo(commands.Cog):
@@ -264,40 +248,187 @@ class CarInfo(commands.Cog):
                 await ctx.send(DB_NOT_SET_UP)
 
     @commands.command(name="caraddmod")
-    async def caraddmod(self, ctx, model_name: str, *, mod_name: str):
-        """Add a mod to one of your cars. Ex: ?caraddmod Mazda3 E-Torque LPF"""
+    async def caraddmod(self, ctx, model_name: str = None, *, mod_name: str = None):
+        """Add mods to one of your cars.
+
+        ?caraddmod                          — menu: pick a car, then mods
+        ?caraddmod Mazda3                   — menu for that car
+        ?caraddmod Mazda3 Custom Mod Name   — add by hand
+        """
+        # manual path (car AND mod given) — unchanged behaviour
+        if model_name and mod_name:
+            try:
+                car, err = await self._resolve_car(ctx.author.id, model_name)
+                if err:
+                    return await ctx.send(err)
+                added = await self.db.add_mod(ctx.author.id, car["id"], mod_name)
+                if added:
+                    await ctx.send(f"🔧 Added **{mod_name}** to your **{car['model']}**.")
+                else:
+                    await ctx.send(
+                        f"**{mod_name}** is already listed on your **{car['model']}**."
+                    )
+            except DatabaseNotConfigured:
+                await ctx.send(DB_NOT_SET_UP)
+            return
+
+        # interactive path
         try:
+            cars = await self.db.get_cars(ctx.author.id)
+        except DatabaseNotConfigured:
+            return await ctx.send(DB_NOT_SET_UP)
+        if not cars:
+            return await ctx.send(
+                "Your garage is empty. You should add some cars! `?caradd`"
+            )
+
+        if model_name:
+            # car named on the command line — go straight to its mod menu
             car, err = await self._resolve_car(ctx.author.id, model_name)
             if err:
                 return await ctx.send(err)
-            added = await self.db.add_mod(ctx.author.id, car["id"], mod_name)
-            if added:
-                await ctx.send(f"🔧 Added **{mod_name}** to your **{car['model']}**.")
-            else:
-                await ctx.send(
-                    f"**{mod_name}** is already listed on your **{car['model']}**."
+            view = ModPicker(self, ctx.author.id, car, [], "add")
+            return await ctx.send(
+                f"Pick mods to add to **{_car_label(car)}**:", view=view
+            )
+
+        # no arguments — car dropdown first
+        options = [
+            discord.SelectOption(
+                label=_car_label(car)[:100],
+                description=(
+                    f"Tuned — REV {car['tune_revision']}"
+                    if car["is_tuned"]
+                    else "Not tuned"
+                )[:100],
+                value=str(car["id"]),
+            )
+            for car in cars
+        ]
+        select = ui.Select(
+            placeholder="Choose a car...",
+            options=options,
+            min_values=1,
+            max_values=1,
+        )
+
+        async def select_callback(interaction: discord.Interaction):
+            if interaction.user.id != ctx.author.id:
+                return await interaction.response.send_message(
+                    "This isn't your garage flow — run `?caraddmod` yourself.",
+                    ephemeral=True,
                 )
-        except DatabaseNotConfigured:
-            await ctx.send(DB_NOT_SET_UP)
+            car_id = int(select.values[0])
+            car = next(c for c in cars if c["id"] == car_id)
+            await interaction.response.edit_message(
+                content=f"Pick mods to add to **{_car_label(car)}** (multi-select):",
+                view=ModPicker(self, ctx.author.id, car, [], "add"),
+            )
+
+        select.callback = select_callback
+        view = ui.View()
+        view.add_item(select)
+        await ctx.send("Choose a car to mod:", view=view)
 
     @commands.command(name="carmoddel")
-    async def carmoddel(self, ctx, model_name: str, *, mod_name: str):
-        """Remove a mod from one of your cars. Ex: ?carmoddel Mazda3 E-Torque"""
+    async def carmoddel(self, ctx, model_name: str = None, *, mod_name: str = None):
+        """Remove mods from one of your cars.
+
+        ?carmoddel                          — menu: pick a car, then mods
+        ?carmoddel Mazda3                   — menu for that car
+        ?carmoddel Mazda3 Custom Mod Name   — remove by hand
+        """
+        # manual path (car AND mod given) — unchanged behaviour
+        if model_name and mod_name:
+            try:
+                car, err = await self._resolve_car(ctx.author.id, model_name)
+                if err:
+                    return await ctx.send(err)
+                removed = await self.db.delete_mod(ctx.author.id, car["id"], mod_name)
+                if removed:
+                    await ctx.send(
+                        f"🗑️ Removed **{mod_name}** from your **{car['model']}**."
+                    )
+                else:
+                    await ctx.send(
+                        f"No mod matching **{mod_name}** on your **{car['model']}**."
+                    )
+            except DatabaseNotConfigured:
+                await ctx.send(DB_NOT_SET_UP)
+            return
+
+        # interactive path
         try:
+            cars = await self.db.get_cars(ctx.author.id)
+            mods = await self.db.get_car_mods(ctx.author.id)
+        except DatabaseNotConfigured:
+            return await ctx.send(DB_NOT_SET_UP)
+        if not cars:
+            return await ctx.send(
+                "Your garage is empty. You should add some cars! `?caradd`"
+            )
+
+        if model_name:
+            # car named on the command line — go straight to its mod menu
             car, err = await self._resolve_car(ctx.author.id, model_name)
             if err:
                 return await ctx.send(err)
-            removed = await self.db.delete_mod(ctx.author.id, car["id"], mod_name)
-            if removed:
-                await ctx.send(
-                    f"🗑️ Removed **{mod_name}** from your **{car['model']}**."
+            car_mods = mods.get(car["id"], [])
+            if not car_mods:
+                return await ctx.send(
+                    f"**{_car_label(car)}** has no mods yet — add some with `?caraddmod`."
                 )
-            else:
-                await ctx.send(
-                    f"No mod matching **{mod_name}** on your **{car['model']}**."
+            view = ModPicker(self, ctx.author.id, car, car_mods, "del")
+            return await ctx.send(
+                f"Pick mods to remove from **{_car_label(car)}**:", view=view
+            )
+
+        # no arguments — car dropdown first
+        options = [
+            discord.SelectOption(
+                label=_car_label(car)[:100],
+                description=(
+                    f"Tuned — REV {car['tune_revision']}"
+                    if car["is_tuned"]
+                    else "Not tuned"
+                )[:100],
+                value=str(car["id"]),
+            )
+            for car in cars
+        ]
+        select = ui.Select(
+            placeholder="Choose a car...",
+            options=options,
+            min_values=1,
+            max_values=1,
+        )
+
+        async def select_callback(interaction: discord.Interaction):
+            if interaction.user.id != ctx.author.id:
+                return await interaction.response.send_message(
+                    "This isn't your garage flow — run `?carmoddel` yourself.",
+                    ephemeral=True,
                 )
-        except DatabaseNotConfigured:
-            await ctx.send(DB_NOT_SET_UP)
+            car_id = int(select.values[0])
+            car = next(c for c in cars if c["id"] == car_id)
+            car_mods = mods.get(car_id, [])
+            if not car_mods:
+                return await interaction.response.edit_message(
+                    content=(
+                        f"**{_car_label(car)}** has no mods — add some with "
+                        "`?caraddmod`."
+                    ),
+                    view=ui.View(),
+                )
+            await interaction.response.edit_message(
+                content=f"Pick mods to remove from **{_car_label(car)}**:",
+                view=ModPicker(self, ctx.author.id, car, car_mods, "del"),
+            )
+
+        select.callback = select_callback
+        view = ui.View()
+        view.add_item(select)
+        await ctx.send("Choose a car to un-mod:", view=view)
 
     # --- owner tools ---------------------------------------------------------
 

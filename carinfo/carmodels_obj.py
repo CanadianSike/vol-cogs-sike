@@ -249,3 +249,143 @@ class ScrapConfirm(discord.ui.View):
             content=f"Kept **{self.label}**. Harold is disappointed.",
             view=discord.ui.View(),
         )
+
+
+#*************************************************************************************************
+# Mod catalog + picker (?caraddmod / ?carmoddel)
+#*************************************************************************************************
+def _car_label(car):
+    """'Mazda 3 2.5L' — the vendor is dropped when the model already
+    starts with it, so 'Mazda' + 'Mazda 3' doesn't render as
+    'Mazda Mazda 3'."""
+    vendor = (car.get("vendor") or "").strip()
+    model = (car.get("model") or "").strip()
+    engine = (car.get("engine_size") or "").strip()
+    if vendor and model.lower().startswith(vendor.lower()):
+        name = model
+    elif vendor:
+        name = f"{vendor} {model}"
+    else:
+        name = model
+    return f"{name} {engine}".strip()
+
+
+# Common mods for the garage menu, as (name, category) pairs. Category is
+# shown as the option description. Discord allows max 25 options per
+# select — keep the list at or under that (the picker slices defensively).
+MOD_CATALOG = [
+    ("Custom Tune", "engine management"),
+    ("Standalone ECU", "engine management"),
+    ("Turbo Kit", "forced induction"),
+    ("Supercharger", "forced induction"),
+    ("Downpipe", "forced induction"),
+    ("Front-Mount Intercooler", "forced induction"),
+    ("High-Pressure Fuel Pump", "fuel system"),
+    ("Upgraded Injectors", "fuel system"),
+    ("Cold Air Intake", "intake"),
+    ("Cat-Back Exhaust", "exhaust"),
+    ("Axle-Back Exhaust", "exhaust"),
+    ("Headers", "exhaust"),
+    ("Coilovers", "suspension"),
+    ("Lowering Springs", "suspension"),
+    ("Sway Bars", "suspension"),
+    ("Strut Tower Bar", "chassis"),
+    ("Big Brake Kit", "brakes"),
+    ("Limited-Slip Differential", "drivetrain"),
+    ("Upgraded Clutch", "drivetrain"),
+    ("Short Shift Kit", "drivetrain"),
+    ("Wheels and Tires", "wheels and tires"),
+]
+
+
+class ModPicker(discord.ui.View):
+    """Multi-select menu of mods for one car.
+
+    mode='add': options come from MOD_CATALOG; picked mods are added.
+    mode='del': options come from the car's current mods; picked mods
+    are removed. Only the invoking member may use it; the result is
+    reported ephemerally and the menu is then disabled, same as the
+    caradd flow.
+    """
+
+    def __init__(self, cog, user_id, car, mod_names, mode, timeout=300):
+        super().__init__(timeout=timeout)
+        self.cog = cog
+        self.user_id = user_id
+        self.car = car
+        self.mode = mode
+        if mode == "add":
+            options = [
+                discord.SelectOption(
+                    label=name[:100], description=cat[:100], value=name
+                )
+                for name, cat in MOD_CATALOG[:25]
+            ]
+            placeholder = "Select mods to add (pick as many as you like)..."
+        else:
+            options = [
+                discord.SelectOption(label=name[:100], value=name)
+                for name in (mod_names or [])[:25]
+            ]
+            placeholder = "Select mods to remove..."
+        self.select = discord.ui.Select(
+            placeholder=placeholder,
+            options=options,
+            min_values=1,
+            max_values=len(options),
+        )
+        self.select.callback = self._on_select
+        self.add_item(self.select)
+
+    async def _check_member(self, interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "This isn't your garage flow — run the command yourself.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _on_select(self, interaction: discord.Interaction):
+        if not await self._check_member(interaction):
+            return
+        await interaction.response.defer(ephemeral=True)
+        label = _car_label(self.car)
+        try:
+            if self.mode == "add":
+                added, dupes = [], []
+                for name in self.select.values:
+                    if await self.cog.db.add_mod(self.user_id, self.car["id"], name):
+                        added.append(name)
+                    else:
+                        dupes.append(name)
+                if added:
+                    msg = (
+                        "\U0001f527 Added **" + ", ".join(added)
+                        + "** to your **" + label + "**."
+                    )
+                else:
+                    msg = "Nothing added — those are all already on the car."
+                if dupes:
+                    msg += "\nAlready listed: **" + ", ".join(dupes) + "**."
+            else:
+                removed = []
+                for name in self.select.values:
+                    if await self.cog.db.delete_mod(self.user_id, self.car["id"], name):
+                        removed.append(name)
+                if removed:
+                    msg = (
+                        "\U0001f5d1\ufe0f Removed **" + ", ".join(removed)
+                        + "** from your **" + label + "**."
+                    )
+                else:
+                    msg = "Hmm, those mods were already gone."
+        except DatabaseNotConfigured:
+            await interaction.followup.send(DB_NOT_SET_UP, ephemeral=True)
+            return
+        await interaction.followup.send(msg, ephemeral=True)
+        try:
+            await interaction.message.edit(view=discord.ui.View())
+        except discord.HTTPException:
+            pass
+        self.stop()
