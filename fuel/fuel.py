@@ -7,9 +7,13 @@ Commands:
   ?fuelboard    server leaderboard: avg mpg, best tank, or total spend
   ?fuelundo     undo one of your recent imports (pick it from a menu)
   ?fuelsetup    owner-only database panel
+  ?scoreboard   owner-only: pinned mileage scoreboard (setup/interval/count/stop)
 """
 
+import datetime
+
 import discord
+from discord.ext import tasks
 
 from redbot.core import commands, Config
 
@@ -33,6 +37,10 @@ from .fuel_db import (
 MIN_TANKS_FOR_BOARD = 3
 MAX_BOARD_ROWS = 10
 MAX_CSV_BYTES = 8 * 1024 * 1024  # Fuelio exports are tiny; this is generous
+SCOREBOARD_MIN_COUNT = 1
+SCOREBOARD_MAX_COUNT = 8
+SCOREBOARD_MIN_INTERVAL = 0.5  # hours
+SCOREBOARD_MAX_INTERVAL = 168  # 1 week
 
 
 def _fmt_date(d):
@@ -73,6 +81,10 @@ class Fuel(commands.Cog):
             db_name="",
             db_user="",
             db_password="",
+            sb_channel_id=0,
+            sb_message_id=0,
+            sb_interval_hours=6.0,
+            sb_count=5,
         )
         self.db = FuelDatabase(self.config)
 
@@ -434,3 +446,201 @@ class Fuel(commands.Cog):
             "(same Postgres). Use the buttons below.",
             view=FuelDbPanel(self, ctx.author.id),
         )
+
+    # --- scoreboard -----------------------------------------------------------
+
+    @tasks.loop(hours=6)
+    async def _scoreboard_loop(self):
+        """Periodic task: refresh the pinned scoreboard."""
+        ch_id = await self.config.sb_channel_id()
+        if not ch_id:
+            return  # not configured yet
+        channel = self.bot.get_channel(ch_id)
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(ch_id)
+            except Exception:
+                return
+        try:
+            await self._post_or_edit_scoreboard(channel)
+        except Exception:
+            pass  # don't crash the loop on transient errors
+
+    @_scoreboard_loop.before_loop
+    async def _before_scoreboard(self):
+        await self.bot.wait_until_ready()
+
+    async def cog_load(self):
+        """Start the scoreboard refresh loop."""
+        self._scoreboard_loop.start()
+
+    async def cog_unload(self):
+        self._scoreboard_loop.cancel()
+
+    async def _compute_scoreboard(self):
+        """Rank users by total distance driven. Returns list of (user_id, dist, fillups)."""
+        grouped = await self.db.fetch_all_fuel_data()
+        if not grouped:
+            return []
+        rankings = []
+        for user_id, data in grouped.items():
+            total_dist = 0.0
+            fillups = 0
+            for veh in data["vehicles"].values():
+                rows = veh["logs"]
+                tanks = compute_tanks(rows, veh["dist_unit"], veh["fuel_unit"])
+                for t in tanks:
+                    if t:
+                        total_dist += t["dist_mi"]
+                fillups += sum(1 for r in rows if r["is_full"])
+            if total_dist > 0:
+                rankings.append((user_id, total_dist, fillups))
+        rankings.sort(key=lambda x: x[1], reverse=True)
+        return rankings
+
+    async def _build_scoreboard_embed(self):
+        """Build the embed for the pinned scoreboard message."""
+        count = await self.config.sb_count()
+        interval = await self.config.sb_interval_hours()
+        rankings = await self._compute_scoreboard()
+
+        medals = ["🥇", "🥈", "🥉"]
+        lines = []
+        for i, (user_id, dist, fillups) in enumerate(rankings[:count]):
+            user = self.bot.get_user(user_id)
+            if user is None:
+                try:
+                    user = await self.bot.fetch_user(user_id)
+                except Exception:
+                    user = None
+            name = user.display_name if user else f"User {user_id}"
+            medal = medals[i] if i < 3 else f"**{i + 1}.**"
+            lines.append(f"{medal} {name} — **{dist:,.0f} mi** · {fillups} fill-ups")
+
+        if not lines:
+            lines = ["*No fuel data yet — import a CSV with `?fuelimport`*"]
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        footer = f"Updates every {interval:g}h · last: {now:%b %d, %Y %H:%M} UTC"
+
+        embed = discord.Embed(
+            title="🏁 Fuel Scoreboard — Top Drivers by Mileage",
+            description="\n".join(lines),
+            color=discord.Color.green(),
+        )
+        embed.set_footer(text=footer)
+        return embed
+
+    async def _post_or_edit_scoreboard(self, channel):
+        """Post a new scoreboard message or edit the existing one."""
+        embed = await self._build_scoreboard_embed()
+        msg_id = await self.config.sb_message_id()
+        ch_id = await self.config.sb_channel_id()
+
+        if msg_id and ch_id:
+            try:
+                msg = await channel.get_message(msg_id)
+                await msg.edit(embed=embed)
+                return
+            except (discord.NotFound, discord.HTTPException):
+                pass  # message was deleted; fall through to re-post
+
+        # Post fresh
+        msg = await channel.send(embed=embed)
+        await self.config.sb_message_id.set(msg.id)
+        await self.config.sb_channel_id.set(channel.id)
+
+    # --- scoreboard commands ---------------------------------------------------
+
+    @commands.group(name="scoreboard", invoke_without_command=True)
+    @commands.is_owner()
+    async def scoreboard(self, ctx):
+        """Fuel scoreboard — pinned message with top drivers by mileage."""
+        ch_id = await self.config.sb_channel_id()
+        msg_id = await self.config.sb_message_id()
+        interval = await self.config.sb_interval_hours()
+        count = await self.config.sb_count()
+
+        if ch_id and msg_id:
+            status = f"✅ Active in <#{ch_id}> (message `{msg_id}`)"
+        else:
+            status = "⚪ Not posted yet — run `?scoreboard setup` in the target channel"
+
+        await ctx.reply(
+            f"**Scoreboard config:**\n"
+            f"• Status: {status}\n"
+            f"• Interval: every {interval:g} hours\n"
+            f"• Users shown: {count}\n\n"
+            f"**Subcommands:**\n"
+            f"`?scoreboard setup` — post in this channel\n"
+            f"`?scoreboard interval <hours>` — change refresh rate (0.5–168)\n"
+            f"`?scoreboard count <1-8>` — change users displayed\n"
+            f"`?scoreboard stop` — remove + disable"
+        )
+
+    @scoreboard.command(name="setup")
+    @commands.is_owner()
+    async def scoreboard_setup(self, ctx):
+        """Post the scoreboard in this channel and start refreshing."""
+        await self.config.sb_channel_id.set(ctx.channel.id)
+        await self.config.sb_message_id.set(0)  # force fresh post
+        await self._post_or_edit_scoreboard(ctx.channel)
+        interval = await self.config.sb_interval_hours()
+        await ctx.reply(
+            f"🏁 Scoreboard posted in this channel. "
+            f"Will refresh every {interval:g}h. "
+            f"Adjust with `?scoreboard interval` / `?scoreboard count`."
+        )
+
+    @scoreboard.command(name="interval")
+    @commands.is_owner()
+    async def scoreboard_interval(self, ctx, hours: float):
+        """Change the refresh interval (0.5 to 168 hours)."""
+        if hours < SCOREBOARD_MIN_INTERVAL or hours > SCOREBOARD_MAX_INTERVAL:
+            await ctx.reply(
+                f"Interval must be between {SCOREBOARD_MIN_INTERVAL} and "
+                f"{SCOREBOARD_MAX_INTERVAL} hours."
+            )
+            return
+        await self.config.sb_interval_hours.set(hours)
+        if self._scoreboard_loop.is_running():
+            self._scoreboard_loop.change_interval(hours=hours)
+        await ctx.reply(f"⏱ Scoreboard will refresh every **{hours:g} hours**.")
+
+    @scoreboard.command(name="count")
+    @commands.is_owner()
+    async def scoreboard_count(self, ctx, n: int):
+        """Change how many users are displayed (1-8)."""
+        if n < SCOREBOARD_MIN_COUNT or n > SCOREBOARD_MAX_COUNT:
+            await ctx.reply(
+                f"Count must be between {SCOREBOARD_MIN_COUNT} and {SCOREBOARD_MAX_COUNT}."
+            )
+            return
+        await self.config.sb_count.set(n)
+        # Refresh immediately so the change is visible
+        ch_id = await self.config.sb_channel_id()
+        if ch_id:
+            channel = self.bot.get_channel(ch_id)
+            if channel:
+                await self._post_or_edit_scoreboard(channel)
+        await ctx.reply(f"👥 Scoreboard now shows **top {n}** drivers.")
+
+    @scoreboard.command(name="stop")
+    @commands.is_owner()
+    async def scoreboard_stop(self, ctx):
+        """Remove the scoreboard message and disable auto-refresh."""
+        ch_id = await self.config.sb_channel_id()
+        msg_id = await self.config.sb_message_id()
+        if ch_id and msg_id:
+            channel = self.bot.get_channel(ch_id)
+            if channel:
+                try:
+                    msg = await channel.get_message(msg_id)
+                    await msg.delete()
+                except Exception:
+                    pass
+        await self.config.sb_channel_id.set(0)
+        await self.config.sb_message_id.set(0)
+        if self._scoreboard_loop.is_running():
+            self._scoreboard_loop.cancel()
+        await ctx.reply("🛑 Scoreboard removed and refresh stopped.")
