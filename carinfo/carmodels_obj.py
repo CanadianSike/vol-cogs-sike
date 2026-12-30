@@ -194,6 +194,8 @@ MAZDA_MODEL_DESC = {
     "Miata (MZR · NC 2006-15)": "NC chassis — 1.8/2.0 L MZR",
     "MX-30": "Electric crossover",
     "MPV (2000-06)": "LW — FWD minivan, Duratec V6",
+    "Mazda 5 (CR · 2006-10)": "CR — compact MPV, 2.3L MZR",
+    "Mazda 5 (CW · 2012-15)": "CW — compact MPV, 2.5L MZR",
     "CX-3": "Subcompact SUV",
     "CX-30": "CX-3's big brother",
     "CX-5": "Compact SUV",
@@ -253,6 +255,12 @@ MAZDA_ENGINES = {
     "MPV (2000-06)": [
         ("2.5L V6", "Ford Duratec · 170 hp"),
         ("3.0L V6", "Ford Duratec · 200 hp"),
+    ],
+    "Mazda 5 (CR · 2006-10)": [
+        ("2.3L MZR", "L3-VE · naturally aspirated"),
+    ],
+    "Mazda 5 (CW · 2012-15)": [
+        ("2.5L MZR", "L5-VE · naturally aspirated"),
     ],
     "CX-3": [
         ("2.0L Skyactiv-G", "gasoline"),
