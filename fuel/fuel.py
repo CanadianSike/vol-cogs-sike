@@ -5,6 +5,7 @@ Commands:
   ?fuel         recent fill-ups + summary for your vehicles
   ?fuelstats    per-vehicle economy stats (avg / best / worst / spend)
   ?fuelboard    server leaderboard: avg mpg, best tank, or total spend
+  ?fuelundo     undo one of your recent imports (pick it from a menu)
   ?fuelsetup    owner-only database panel
 """
 
@@ -24,6 +25,7 @@ from .fuel_db import (
     FuelDatabase,
     FuelDatabaseNotConfigured,
     FuelDbPanel,
+    FuelUndoView,
     FUEL_DB_NOT_SET_UP,
 )
 
@@ -389,6 +391,26 @@ class Fuel(commands.Cog):
             if rank is not None:
                 embed.set_footer(text=f"you're #{rank + 1} of {len(entries)}")
         await ctx.reply(embed=embed)
+
+    @commands.command(name="fuelundo")
+    async def fuelundo(self, ctx):
+        """Undo one of your recent imports (pick it from the menu)."""
+        try:
+            batches = await self.db.fetch_recent_imports(ctx.author.id)
+        except FuelDatabaseNotConfigured:
+            await ctx.reply(FUEL_DB_NOT_SET_UP)
+            return
+        if not batches:
+            await ctx.reply(
+                "Nothing to undo — no imports yet. "
+                "Attach a Fuelio CSV with `?fuelimport`."
+            )
+            return
+        await ctx.reply(
+            "Pick an import to undo:",
+            view=FuelUndoView(self, ctx.author.id, batches),
+            ephemeral=True,
+        )
 
     @commands.command(name="fuelsetup", hidden=True)
     @commands.is_owner()

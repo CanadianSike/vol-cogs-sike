@@ -262,6 +262,42 @@ class FuelDatabase:
         await self._run(q)
         return inserted, skipped
 
+    async def fetch_recent_imports(self, user_id, limit=10):
+        """Recent import batches for one user, newest first.
+
+        One import_logs call runs inside a single transaction, so every row
+        it inserts carries the same created_at — that timestamp is the batch
+        identity. Returns [(created_at, vehicle_name, row_count, first, last)].
+        """
+        def q(cur):
+            cur.execute(
+                """
+                SELECT l.created_at, v.name, COUNT(*) AS row_count,
+                       MIN(l.log_date) AS first_date, MAX(l.log_date) AS last_date
+                FROM fuel_logs l
+                JOIN fuel_vehicles v ON v.id = l.vehicle_id
+                WHERE l.user_id = %s
+                GROUP BY l.created_at, v.name
+                ORDER BY l.created_at DESC
+                LIMIT %s
+                """,
+                (user_id, limit),
+            )
+            return cur.fetchall()
+
+        return await self._run(q)
+
+    async def delete_import_batch(self, user_id, batch_time):
+        """Delete every row one import inserted. Returns the row count."""
+        def q(cur):
+            cur.execute(
+                "DELETE FROM fuel_logs WHERE user_id = %s AND created_at = %s",
+                (user_id, batch_time),
+            )
+            return cur.rowcount
+
+        return await self._run(q)
+
     async def fetch_user_logs(self, user_id, vehicle_id=None):
         """Logs (date-ordered) joined with their vehicle's units.
 
@@ -462,6 +498,107 @@ class FuelDbPanel(discord.ui.View):
             await interaction.followup.send(
                 f"❌ Status check failed: {e}", ephemeral=True
             )
+
+
+def _undo_confirm_text(batch):
+    ts, name, rows, first, last = batch
+    return (
+        f"Undo the **{name}** import?\n"
+        f"That removes the **{rows}** row(s) it added — "
+        f"logs {first:%Y-%m-%d} → {last:%Y-%m-%d}, "
+        f"imported <t:{int(ts.timestamp())}:f>."
+    )
+
+
+class FuelUndoView(discord.ui.View):
+    """?fuelundo: pick one of your recent imports to remove."""
+
+    def __init__(self, cog, user_id, batches):
+        super().__init__(timeout=300)
+        self.cog = cog
+        self.user_id = user_id
+        self.batches = batches
+
+        options = []
+        for i, (ts, name, rows, first, last) in enumerate(batches):
+            options.append(
+                discord.SelectOption(
+                    label=f"{name} · +{rows} rows"[:100],
+                    description=f"logs {first:%Y-%m-%d} → {last:%Y-%m-%d}"[:100],
+                    value=str(i),
+                )
+            )
+        select = discord.ui.Select(
+            placeholder="Pick an import to undo…", options=options
+        )
+        select.callback = self._on_select
+        self.add_item(select)
+
+    async def _check(self, interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "This panel is for the person who ran the command.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _on_select(self, interaction: discord.Interaction):
+        if not await self._check(interaction):
+            return
+        batch = self.batches[int(interaction.data["values"][0])]
+        await interaction.response.edit_message(
+            content=_undo_confirm_text(batch),
+            view=FuelUndoConfirm(self.cog, self.user_id, batch),
+        )
+
+
+class FuelUndoConfirm(discord.ui.View):
+    """Danger-step confirmation for an import undo."""
+
+    def __init__(self, cog, user_id, batch):
+        super().__init__(timeout=300)
+        self.cog = cog
+        self.user_id = user_id
+        self.batch = batch
+
+    async def _check(self, interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "This panel is for the person who ran the command.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Yes, delete it", style=discord.ButtonStyle.danger)
+    async def yes_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check(interaction):
+            return
+        ts, name, rows, first, last = self.batch
+        try:
+            removed = await self.cog.db.delete_import_batch(self.user_id, ts)
+        except FuelDatabaseNotConfigured:
+            await interaction.response.send_message(
+                FUEL_DB_NOT_SET_UP, ephemeral=True
+            )
+            return
+        await interaction.response.edit_message(
+            content=(
+                f"🗑️ Removed **{removed}** row(s) from the **{name}** import. "
+                "Stats recompute automatically — if that was a mistake, "
+                "re-import the CSV with `?fuelimport`."
+            ),
+            view=None,
+        )
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def no_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check(interaction):
+            return
+        await interaction.response.edit_message(
+            content="Cancelled — nothing was touched.", view=None
+        )
 
 
 class FuelDatabaseSetup(discord.ui.Modal, title="Fuel DB Setup"):
