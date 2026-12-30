@@ -1,14 +1,14 @@
 """Carinfo cog — per-member garage tracking backed by PostgreSQL.
 
 Commands:
-  !caradd      add a car to your garage (interactive flow)
-  !carlist     show your garage: cars, mods, tune status
-  !carremove   scrap a car from your garage (with confirmation)
-  !carrev      update a car's tune revision (hybrid: ! and /)
-  !cartune     set whether a car is currently tuned (hybrid: ! and /)
-  !caraddmod   add a mod to one of your cars
-  !carmoddel   remove a mod from one of your cars
-  !db          owner-only database management panel
+  ?caradd      add a car to your garage (interactive flow)
+  ?carlist     show your garage: cars, mods, tune status
+  ?carremove   scrap a car from your garage (with confirmation)
+  ?carrev      update a car's tune revision (hybrid: prefix and /)
+  ?cartune     set whether a car is currently tuned (hybrid: prefix and /)
+  ?caraddmod   add a mod to one of your cars
+  ?carmoddel   remove a mod from one of your cars
+  ?db          owner-only database management panel
 """
 
 import discord
@@ -52,7 +52,7 @@ class CarInfo(commands.Cog):
         """
         cars = await self.db.get_cars(user_id)
         if not cars:
-            return None, "Your garage is empty. Add a car with `!caradd`!"
+            return None, "Your garage is empty. Add a car with `?caradd`!"
 
         def norm(s):
             return "".join(s.lower().split())
@@ -66,7 +66,7 @@ class CarInfo(commands.Cog):
         if not hits:
             hits = [c for c in cars if q in norm(c["model"])]
         if not hits:
-            return None, f"No car matching **{query}** in your garage. Check `!carlist`."
+            return None, f"No car matching **{query}** in your garage. Check `?carlist`."
         if len(hits) > 1:
             listing = "\n".join(
                 f"• {c['vendor']} {c['model']} {c['engine_size']}" for c in hits
@@ -97,7 +97,7 @@ class CarInfo(commands.Cog):
 
         if not cars:
             return await ctx.send(
-                "Your garage is empty. You should add some cars! `!caradd`"
+                "Your garage is empty. You should add some cars! `?caradd`"
             )
 
         embed = discord.Embed(
@@ -158,7 +158,7 @@ class CarInfo(commands.Cog):
         async def select_callback(interaction: discord.Interaction):
             if interaction.user.id != ctx.author.id:
                 return await interaction.response.send_message(
-                    "This isn't your garage flow — run `!carremove` yourself.",
+                    "This isn't your garage flow — run `?carremove` yourself.",
                     ephemeral=True,
                 )
             car_id = int(select.values[0])
@@ -196,7 +196,7 @@ class CarInfo(commands.Cog):
                         f"**{new_revision}**!"
                     )
                 else:
-                    await ctx.send("❌ Could not update that car — check `!carlist`.")
+                    await ctx.send("❌ Could not update that car — check `?carlist`.")
             except DatabaseNotConfigured:
                 await ctx.send(DB_NOT_SET_UP)
 
@@ -215,7 +215,7 @@ class CarInfo(commands.Cog):
             want = False
         else:
             return await ctx.send(
-                "Please answer yes or no. Ex. `!cartune Mazda3 yes`"
+                "Please answer yes or no. Ex. `?cartune Mazda3 yes`"
             )
         async with ctx.typing():
             try:
@@ -226,7 +226,7 @@ class CarInfo(commands.Cog):
                 if want:
                     await ctx.send(
                         f"✅ **{car['model']}** marked as tuned. Keep the revision "
-                        f"current with `!carrev {car['model']} <rev>`!"
+                        f"current with `?carrev {car['model']} <rev>`!"
                     )
                 else:
                     await ctx.send(f"**{car['model']}** marked as not tuned.")
@@ -235,7 +235,7 @@ class CarInfo(commands.Cog):
 
     @commands.command(name="caraddmod")
     async def caraddmod(self, ctx, model_name: str, *, mod_name: str):
-        """Add a mod to one of your cars. Ex: !caraddmod Mazda3 E-Torque LPF"""
+        """Add a mod to one of your cars. Ex: ?caraddmod Mazda3 E-Torque LPF"""
         try:
             car, err = await self._resolve_car(ctx.author.id, model_name)
             if err:
@@ -252,7 +252,7 @@ class CarInfo(commands.Cog):
 
     @commands.command(name="carmoddel")
     async def carmoddel(self, ctx, model_name: str, *, mod_name: str):
-        """Remove a mod from one of your cars. Ex: !carmoddel Mazda3 E-Torque"""
+        """Remove a mod from one of your cars. Ex: ?carmoddel Mazda3 E-Torque"""
         try:
             car, err = await self._resolve_car(ctx.author.id, model_name)
             if err:

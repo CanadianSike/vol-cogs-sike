@@ -6,7 +6,7 @@
     "disabled": false,
     "end_user_data_statement": "This cog stores Discord user IDs together with the car information members submit (vendor, model, engine size, mods, and tune revision).",
     "hidden": false,
-    "install_msg": "Owner setup: run `!db` to configure the PostgreSQL connection, then members can use `!caradd`.",
+    "install_msg": "Owner setup: run `?db` to configure the PostgreSQL connection, then members can use `?caradd`.",
     "min_python_version": [
         3,
         9,

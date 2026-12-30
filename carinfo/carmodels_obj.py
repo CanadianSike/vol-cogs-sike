@@ -60,7 +60,7 @@ class GarageView(discord.ui.View):
     async def _check_member(self, interaction):
         if interaction.user.id != self.car.user_id:
             await interaction.response.send_message(
-                "This isn't your garage flow — run `!caradd` for your own car.",
+                "This isn't your garage flow — run `?caradd` for your own car.",
                 ephemeral=True,
             )
             return False
