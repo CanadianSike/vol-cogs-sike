@@ -614,6 +614,7 @@ class Fuel(commands.Cog):
             f"`?scoreboard setup` — post in this channel\n"
             f"`?scoreboard interval <hours>` — change refresh rate (0.5–168)\n"
             f"`?scoreboard count <1-8>` — change users displayed\n"
+            f"`?scoreboard update` — force refresh now\n"
             f"`?scoreboard stop` — remove + disable"
         )
 
@@ -663,6 +664,29 @@ class Fuel(commands.Cog):
             if channel:
                 await self._post_or_edit_scoreboard(channel)
         await ctx.reply(f"👥 Scoreboard now shows **top {n}** drivers.")
+
+    @scoreboard.command(name="update")
+    @commands.is_owner()
+    async def scoreboard_update(self, ctx):
+        """Force an immediate scoreboard refresh."""
+        ch_id = await self.config.sb_channel_id()
+        if not ch_id:
+            await ctx.reply("⚪ Scoreboard not posted yet — run `?scoreboard setup` first.")
+            return
+        channel = self.bot.get_channel(ch_id)
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(ch_id)
+            except Exception:
+                channel = None
+        if channel is None:
+            await ctx.reply(
+                f"❌ Can't find the scoreboard channel (<#{ch_id}>). "
+                f"Run `?scoreboard setup` again."
+            )
+            return
+        await self._post_or_edit_scoreboard(channel)
+        await ctx.reply("🔄 Scoreboard updated.")
 
     @scoreboard.command(name="stop")
     @commands.is_owner()
