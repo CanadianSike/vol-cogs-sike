@@ -24,6 +24,22 @@ from .database_obj import (
 )
 
 
+def _car_label(car):
+    """'Mazda 3 2.5L' — the vendor is dropped when the model already
+    starts with it, so 'Mazda' + 'Mazda 3' doesn't render as
+    'Mazda Mazda 3'."""
+    vendor = (car.get("vendor") or "").strip()
+    model = (car.get("model") or "").strip()
+    engine = (car.get("engine_size") or "").strip()
+    if vendor and model.lower().startswith(vendor.lower()):
+        name = model
+    elif vendor:
+        name = f"{vendor} {model}"
+    else:
+        name = model
+    return f"{name} {engine}".strip()
+
+
 class CarInfo(commands.Cog):
     """Track your garage: cars, mods, and tune revisions per member."""
 
@@ -100,29 +116,43 @@ class CarInfo(commands.Cog):
                 "Your garage is empty. You should add some cars! `?caradd`"
             )
 
-        embed = discord.Embed(
-            title=f"{ctx.author.display_name}'s Garage",
-            color=discord.Color.blurple(),
-        )
-        embed.set_thumbnail(url=ctx.author.display_avatar.url)
+        blocks = []
+        tuned_count = 0
         for car in cars:
-            status = (
-                f"✅ Tuned [REV: {car['tune_revision']}]"
-                if car["is_tuned"]
-                else "❌ Not tuned"
-            )
-            value = status
+            label = _car_label(car)
+            if car["is_tuned"]:
+                tuned_count += 1
+                rev = car["tune_revision"]
+                if rev and rev != "N/A":
+                    status = f"✅ **{label}** — Tuned · REV {rev}"
+                else:
+                    status = f"✅ **{label}** — Tuned"
+            else:
+                status = f"❌ **{label}** — Not tuned"
             car_mods = mods.get(car["id"], [])
             if car_mods:
                 mod_text = ", ".join(car_mods)
-                if len(mod_text) > 900:
-                    mod_text = mod_text[:897] + "…"
-                value += "\n🔧 " + mod_text
-            embed.add_field(
-                name=f"{car['vendor']} {car['model']} {car['engine_size']}",
-                value=value,
-                inline=False,
-            )
+                if len(mod_text) > 800:
+                    mod_text = mod_text[:797] + "…"
+                status += f"\n🔧 *{mod_text}*"
+            blocks.append(status)
+
+        n = len(cars)
+        plural = "s" if n != 1 else ""
+        if tuned_count == n:
+            summary = f"{n} car{plural} · all tuned"
+        elif tuned_count == 0:
+            summary = f"{n} car{plural} · none tuned"
+        else:
+            summary = f"{n} cars · {tuned_count} tuned"
+
+        embed = discord.Embed(
+            title=f"🚗 {ctx.author.display_name}'s Garage",
+            description="\n\n".join(blocks),
+            color=discord.Color.blurple(),
+        )
+        embed.set_thumbnail(url=ctx.author.display_avatar.url)
+        embed.set_footer(text=summary)
         await ctx.send(embed=embed)
 
     @commands.command(name="carremove")
@@ -138,7 +168,7 @@ class CarInfo(commands.Cog):
 
         options = [
             discord.SelectOption(
-                label=f'{car["vendor"]} {car["model"]} {car["engine_size"]}'[:100],
+                label=_car_label(car)[:100],
                 description=(
                     f"Tuned — REV {car['tune_revision']}"
                     if car["is_tuned"]
@@ -163,7 +193,7 @@ class CarInfo(commands.Cog):
                 )
             car_id = int(select.values[0])
             car = next(c for c in cars if c["id"] == car_id)
-            label = f'{car["vendor"]} {car["model"]} {car["engine_size"]}'
+            label = _car_label(car)
             await interaction.response.edit_message(
                 content=f"Scrap **{label}** and send it to Harold?",
                 view=ScrapConfirm(self.db, ctx.author.id, car_id, label),
