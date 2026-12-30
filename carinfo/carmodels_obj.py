@@ -165,7 +165,7 @@ TOYOTA_MODEL_DESC = {
     "GR Corolla": "Hot hatch — 3-cylinder turbo",
     "Corolla": "Compact sedan/hatchback",
     "Tacoma": "Midsize pickup",
-    "4Runner": "Midsize SUV",
+    "4Runner": "Half SUV, half truck, all problem child",
 }
 TOYOTA_ENGINES = {
     "GR Corolla": ["1.6L Turbo"],
@@ -198,6 +198,7 @@ class ToyotaList(GarageView):
             ],
         )
         model_select.callback = self._on_model
+        self.model_select = model_select
         self.add_item(model_select)
 
         engines = TOYOTA_ENGINES.get(car_obj.model)
@@ -212,6 +213,7 @@ class ToyotaList(GarageView):
                 ],
             )
             engine_select.callback = self._on_engine
+            self.engine_select = engine_select
             self.add_item(engine_select)
 
         back = discord.ui.Button(
@@ -227,10 +229,10 @@ class ToyotaList(GarageView):
             confirm.callback = self._on_confirm
             self.add_item(confirm)
 
-    async def _on_model(self, interaction, select):
+    async def _on_model(self, interaction):
         if not await self._check_member(interaction):
             return
-        picked = select.values[0]
+        picked = self.model_select.values[0]
         if picked != self.car.model:
             self.car.model = picked
             self.car.engine_size = None  # old engine may not fit the new model
@@ -239,20 +241,20 @@ class ToyotaList(GarageView):
             view=ToyotaList(self.car),
         )
 
-    async def _on_engine(self, interaction, select):
+    async def _on_engine(self, interaction):
         if not await self._check_member(interaction):
             return
-        self.car.engine_size = select.values[0]
+        self.car.engine_size = self.engine_select.values[0]
         await interaction.response.defer()  # Stops the spinner; no extra message
 
-    async def _on_back(self, interaction, button):
+    async def _on_back(self, interaction):
         if not await self._check_member(interaction):
             return
         await interaction.response.edit_message(
             content="Pick your car brand:", view=CarBrands(self.car)
         )
 
-    async def _on_confirm(self, interaction, button):
+    async def _on_confirm(self, interaction):
         if not await self._check_member(interaction):
             return
         if self.car.model is None or self.car.engine_size is None:
