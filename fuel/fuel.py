@@ -578,7 +578,7 @@ class Fuel(commands.Cog):
 
         if msg_id and ch_id:
             try:
-                msg = await channel.get_message(msg_id)
+                msg = await channel.fetch_message(msg_id)
                 await msg.edit(embed=embed)
                 return
             except (discord.NotFound, discord.HTTPException):
@@ -698,7 +698,7 @@ class Fuel(commands.Cog):
             channel = self.bot.get_channel(ch_id)
             if channel:
                 try:
-                    msg = await channel.get_message(msg_id)
+                    msg = await channel.fetch_message(msg_id)
                     await msg.delete()
                 except Exception:
                     pass
