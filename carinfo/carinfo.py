@@ -1,59 +1,172 @@
+"""Carinfo cog — per-member garage tracking backed by PostgreSQL.
+
+Commands:
+  !caradd      add a car to your garage (interactive flow)
+  !carlist     show your garage: cars, mods, tune status
+  !carremove   scrap a car from your garage (with confirmation)
+  !carrev      update a car's tune revision (hybrid: ! and /)
+  !cartune     set whether a car is currently tuned (hybrid: ! and /)
+  !caraddmod   add a mod to one of your cars
+  !carmoddel   remove a mod from one of your cars
+  !db          owner-only database management panel
+"""
+
 import discord
 from discord import ui, app_commands
-from redbot.core import commands
+from redbot.core import commands, Config
 
-from . import carmodels_obj
-from . import database_obj
-from .database_obj import dbbuttons, DatabaseSetup
-from .carmodels_obj import UserCarInfo, CarBrands
+from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm
+from .database_obj import (
+    CarDatabase,
+    DatabaseNotConfigured,
+    DB_NOT_SET_UP,
+    DbPanel,
+)
 
 
-
-
-# Classname should be CamelCase and the same spelling as the folder
 class CarInfo(commands.Cog):
-    """Cog for keeping track of mods and tune revision(s) per user"""
+    """Track your garage: cars, mods, and tune revisions per member."""
+
     def __init__(self, bot):
         self.bot = bot
-        self.active_builds = { }
+        self.config = Config.get_conf(
+            self, identifier=1478474716, force_registration=True
+        )
+        self.config.register_global(
+            db_host="",
+            db_port="5432",
+            db_name="",
+            db_user="",
+            db_password=""
+        )
+        self.db = CarDatabase(self.config)
 
-    # Command for users to input their car information. SEE: carmodels_obj.py
-    @commands.command()
+    # --- helpers ----------------------------------------------------------
+
+    async def _resolve_car(self, user_id, query):
+        """Find one of the member's cars by model name (or 'model engine').
+
+        Returns (car_dict, None) on success or (None, error_message) on
+        failure. Matching ignores case and spacing, so "mazda3" finds
+        "Mazda 3".
+        """
+        cars = await self.db.get_cars(user_id)
+        if not cars:
+            return None, "Your garage is empty. Add a car with `!caradd`!"
+
+        def norm(s):
+            return "".join(s.lower().split())
+
+        q = norm(query)
+        hits = [
+            c for c in cars
+            if norm(c["model"]) == q
+            or norm(f'{c["model"]} {c["engine_size"]}') == q
+        ]
+        if not hits:
+            hits = [c for c in cars if q in norm(c["model"])]
+        if not hits:
+            return None, f"No car matching **{query}** in your garage. Check `!carlist`."
+        if len(hits) > 1:
+            listing = "\n".join(
+                f"• {c['vendor']} {c['model']} {c['engine_size']}" for c in hits
+            )
+            return None, (
+                f"Multiple cars match **{query}**:\n{listing}\n"
+                "Be more specific — use the full model name."
+            )
+        return hits[0], None
+
+    # --- commands ----------------------------------------------------------
+
+    @commands.command(name="caradd")
     async def caradd(self, ctx):
-        """Command for users to input their car information"""
-        grab_user = UserCarInfo(ctx.author.id)
+        """Add a car to your garage (interactive)."""
+        grab_user = UserCarInfo(ctx.author.id, self.db)
         view = CarBrands(car_obj=grab_user)
-        await ctx.send(view=view) # Send message with buttons to select car brand and model
+        await ctx.send("Pick your car brand:", view=view)
 
-    # Command for users to remove a car from their garage.
-    @commands.command()
+    @commands.command(name="carlist")
+    async def carlist(self, ctx):
+        """Show your garage: cars, mods, and tune status."""
+        try:
+            cars = await self.db.get_cars(ctx.author.id)
+            mods = await self.db.get_car_mods(ctx.author.id)
+        except DatabaseNotConfigured:
+            return await ctx.send(DB_NOT_SET_UP)
+
+        if not cars:
+            return await ctx.send(
+                "Your garage is empty. You should add some cars! `!caradd`"
+            )
+
+        embed = discord.Embed(
+            title=f"{ctx.author.display_name}'s Garage",
+            color=discord.Color.blurple(),
+        )
+        embed.set_thumbnail(url=ctx.author.display_avatar.url)
+        for car in cars:
+            status = (
+                f"✅ Tuned [REV: {car['tune_revision']}]"
+                if car["is_tuned"]
+                else "❌ Not tuned"
+            )
+            value = status
+            car_mods = mods.get(car["id"], [])
+            if car_mods:
+                mod_text = ", ".join(car_mods)
+                if len(mod_text) > 900:
+                    mod_text = mod_text[:897] + "…"
+                value += "\n🔧 " + mod_text
+            embed.add_field(
+                name=f"{car['vendor']} {car['model']} {car['engine_size']}",
+                value=value,
+                inline=False,
+            )
+        await ctx.send(embed=embed)
+
+    @commands.command(name="carremove")
     async def carremove(self, ctx):
-        """Command for users to remove a selected car from their garage"""
-        # Pull car info from DB
-        cars = await database_obj.pull_car_info(ctx.interaction, ctx.author.id) 
-        
-        # Check if the garage is empty
+        """Remove a car from your garage (with confirmation)."""
+        try:
+            cars = await self.db.get_cars(ctx.author.id)
+        except DatabaseNotConfigured:
+            return await ctx.send(DB_NOT_SET_UP)
+
         if not cars:
             return await ctx.send("Your garage is empty. You should add some cars!")
-        
-        # Create selection menu
+
         options = [
             discord.SelectOption(
-                label=f"{car[0]} {car[1]}", #Vendor and Model (e.g. Mazda Mazda3)
-                description=f"Engine: {car[2]}",
-                value=f"{car[1]}"
+                label=f'{car["vendor"]} {car["model"]} {car["engine_size"]}'[:100],
+                description=(
+                    f"Tuned — REV {car['tune_revision']}"
+                    if car["is_tuned"]
+                    else "Not tuned"
+                )[:100],
+                value=str(car["id"]),
             )
             for car in cars
         ]
-        
-        # Create selection menu
-        select = ui.Select(placeholder="Choose a car to remove...", options=options)
-        
+        select = ui.Select(
+            placeholder="Choose a car to remove...",
+            options=options,
+            min_values=1,
+            max_values=1,
+        )
+
         async def select_callback(interaction: discord.Interaction):
-            selected_model = select.values[0]
-            await interaction.response.send_message(
-                f"**{selected_model}** has been sent to Harold for scrap!", 
-                ephemeral=True
+            if interaction.user.id != ctx.author.id:
+                return await interaction.response.send_message(
+                    "This isn't your garage flow — run `!carremove` yourself.",
+                    ephemeral=True,
+                )
+            car_id = int(select.values[0])
+            car = next(c for c in cars if c["id"] == car_id)
+            label = f'{car["vendor"]} {car["model"]} {car["engine_size"]}'
+            await interaction.response.edit_message(
+                content=f"Scrap **{label}** and send it to Harold?",
+                view=ScrapConfirm(self.db, ctx.author.id, car_id, label),
             )
 
         select.callback = select_callback
@@ -61,46 +174,109 @@ class CarInfo(commands.Cog):
         view.add_item(select)
         await ctx.send("Choose a car to scrap from your garage:", view=view)
 
-
-    # Command for users to display their car information. SEE:
-    @commands.command()
-    async def carlist(self, ctx):
-        """Command for users to display their list of available cars"""
-        cars = await database_obj.pull_car_info(ctx.interaction, ctx.author.id) # Pull all car related info from DB that matches the user's ID
-
-        if not cars: # If there is no cars under the user's ID in the DB tell them to add one.
-            return await ctx.send("Your garage is empty. You should add some cars!")
-        
-        embed = discord.Embed( # Create embed for Garage display in chat.
-            title=f"{ctx.author.display_name}'s Garage", # Embed title
-            color=discord.Color.blue() # Embed colour
-        )
-        embed.set_thumbnail(url=ctx.author.display_avatar.url) # Pulls user current PFP and adds it into the embed
-
-        for car in cars:
-            vendor, model, engine, tuned, revision = car
-            status =f"✅ Tuned [REV: {revision}]" if tuned else "❌ Not Tuned" # Checks is_tuned boolean in DB
-
-            embed.add_field(
-                name = f"{vendor} \n {model} {engine}", # Title row of each car in embed. Car brand as title while model and engine is listed below. 
-                value = status,                      # Displays tune status and Revision under each car title.
-                inline = False                       # Sets embed to be Vertical and not horizontal.
-            )
-        await ctx.send(embed=embed) 
-    
-    @commands.hybrid_command(name = "carrev", description = " Update the Tune Revision of your car!")
-    @app_commands.describe(model_name = """The model of your car. Ex. "Mazda3".""", new_revision = """The new Revision Version. Ex. "V1.0, V2.1" """)
+    @commands.hybrid_command(
+        name="carrev", description="Update the tune revision of one of your cars!"
+    )
+    @app_commands.describe(
+        model_name='The model of your car. Ex. "Mazda3".',
+        new_revision='The new revision version. Ex. "V1.0", "V2.1"',
+    )
     async def carrev(self, ctx: commands.Context, model_name: str, new_revision: str):
-        async with ctx.typing(): #THIS IS NEEDED FOR "/" COMMANDS TO WORK IN THIS CONTEXT
-            try: 
-                await database_obj.update_car_info(ctx.interaction, ctx.author.id, model_name, new_revision)
-                await ctx.send(f"✅ Successfully updated **{model_name}** to revision **{new_revision}**!")
-            except Exception as e:
-                await ctx.send(f"❌ Failed to update, Error:{e}")
+        async with ctx.typing():  # Needed for "/" commands to work in this context
+            try:
+                car, err = await self._resolve_car(ctx.author.id, model_name)
+                if err:
+                    return await ctx.send(err)
+                updated = await self.db.update_revision(
+                    ctx.author.id, car["id"], new_revision
+                )
+                if updated:
+                    await ctx.send(
+                        f"✅ Successfully updated **{car['model']}** to revision "
+                        f"**{new_revision}**!"
+                    )
+                else:
+                    await ctx.send("❌ Could not update that car — check `!carlist`.")
+            except DatabaseNotConfigured:
+                await ctx.send(DB_NOT_SET_UP)
 
+    @commands.hybrid_command(
+        name="cartune", description="Set whether one of your cars is currently tuned!"
+    )
+    @app_commands.describe(
+        model_name='The model of your car. Ex. "Mazda3".',
+        tuned='yes/no — is the car tuned right now?',
+    )
+    async def cartune(self, ctx: commands.Context, model_name: str, tuned: str):
+        answer = tuned.strip().lower()
+        if answer in ("yes", "y", "on", "true", "tuned"):
+            want = True
+        elif answer in ("no", "n", "off", "false", "untuned"):
+            want = False
+        else:
+            return await ctx.send(
+                "Please answer yes or no. Ex. `!cartune Mazda3 yes`"
+            )
+        async with ctx.typing():
+            try:
+                car, err = await self._resolve_car(ctx.author.id, model_name)
+                if err:
+                    return await ctx.send(err)
+                await self.db.set_tuned(ctx.author.id, car["id"], want)
+                if want:
+                    await ctx.send(
+                        f"✅ **{car['model']}** marked as tuned. Keep the revision "
+                        f"current with `!carrev {car['model']} <rev>`!"
+                    )
+                else:
+                    await ctx.send(f"**{car['model']}** marked as not tuned.")
+            except DatabaseNotConfigured:
+                await ctx.send(DB_NOT_SET_UP)
 
-    # Command for setting up the database connection, Summons button to allow for Modal based input. SEE: database_obj.py
-    @commands.command()
+    @commands.command(name="caraddmod")
+    async def caraddmod(self, ctx, model_name: str, *, mod_name: str):
+        """Add a mod to one of your cars. Ex: !caraddmod Mazda3 E-Torque LPF"""
+        try:
+            car, err = await self._resolve_car(ctx.author.id, model_name)
+            if err:
+                return await ctx.send(err)
+            added = await self.db.add_mod(ctx.author.id, car["id"], mod_name)
+            if added:
+                await ctx.send(f"🔧 Added **{mod_name}** to your **{car['model']}**.")
+            else:
+                await ctx.send(
+                    f"**{mod_name}** is already listed on your **{car['model']}**."
+                )
+        except DatabaseNotConfigured:
+            await ctx.send(DB_NOT_SET_UP)
+
+    @commands.command(name="carmoddel")
+    async def carmoddel(self, ctx, model_name: str, *, mod_name: str):
+        """Remove a mod from one of your cars. Ex: !carmoddel Mazda3 E-Torque"""
+        try:
+            car, err = await self._resolve_car(ctx.author.id, model_name)
+            if err:
+                return await ctx.send(err)
+            removed = await self.db.delete_mod(ctx.author.id, car["id"], mod_name)
+            if removed:
+                await ctx.send(
+                    f"🗑️ Removed **{mod_name}** from your **{car['model']}**."
+                )
+            else:
+                await ctx.send(
+                    f"No mod matching **{mod_name}** on your **{car['model']}**."
+                )
+        except DatabaseNotConfigured:
+            await ctx.send(DB_NOT_SET_UP)
+
+    # --- owner tools ---------------------------------------------------------
+
+    @commands.command(name="db", hidden=True)
+    @commands.is_owner()
     async def db(self, ctx):
-        """Command for setting up the database connection"""
-        await ctx.send(view=dbbuttons(), ephemeral=True) # Send message with buttons to setup database connection and test connection using provided credentials
+        """Owner-only database management panel."""
+        await ctx.send(
+            "Database management — the form below opens privately "
+            "(only you can see it):",
+            view=DbPanel(self, ctx.author.id),
+        )

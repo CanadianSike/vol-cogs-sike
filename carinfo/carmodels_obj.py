@@ -1,46 +1,103 @@
+"""UI views + data holder for the !caradd garage flow.
+
+Every view here belongs to one member's flow: only the member who ran the
+command may click it, and the flow always ends in exactly one confirmation.
+"""
+
 import discord
 from discord import ui
-import asyncio
-from . import database_obj
+
+from .database_obj import DatabaseNotConfigured, DB_NOT_SET_UP
+
 
 class UserCarInfo:
-    # Place holders for car info
-    def __init__(self, user_id):
+    """Place holder for one member's in-progress car entry."""
+
+    def __init__(self, user_id, db=None):
         self.user_id = user_id
+        self.db = db
         self.vendor = None
         self.model = None
         self.engine_size = None
         self.is_tuned = None
         self.tune_revision = None
 
-#*************************************************************************************************
-# This class will create a list of available car models.
-#*************************************************************************************************
-class CarBrands(discord.ui.View):
-    def __init__(self, car_obj):
-        super().__init__()
+
+async def _save_car_entry(interaction, car_obj):
+    """Save the in-progress car; reports the result in exactly one message.
+
+    The caller must defer(ephemeral=True) first.
+    """
+    try:
+        added = await car_obj.db.add_car(
+            car_obj.user_id, car_obj.vendor, car_obj.model,
+            car_obj.engine_size, car_obj.is_tuned, car_obj.tune_revision,
+        )
+    except DatabaseNotConfigured:
+        await interaction.followup.send(DB_NOT_SET_UP, ephemeral=True)
+        return False
+    if added:
+        await interaction.followup.send(
+            f"✅ **{car_obj.vendor} {car_obj.model} {car_obj.engine_size}** "
+            "added to your garage!",
+            ephemeral=True,
+        )
+    else:
+        await interaction.followup.send(
+            "That car is already in your garage — nothing added.",
+            ephemeral=True,
+        )
+    return True
+
+
+class GarageView(discord.ui.View):
+    """Base for the !caradd flow views — only the invoking member may click."""
+
+    def __init__(self, car_obj, timeout=600):
+        super().__init__(timeout=timeout)
         self.car = car_obj
 
+    async def _check_member(self, interaction):
+        if interaction.user.id != self.car.user_id:
+            await interaction.response.send_message(
+                "This isn't your garage flow — run `!caradd` for your own car.",
+                ephemeral=True,
+            )
+            return False
+        return True
+
+    async def _close_flow(self, interaction):
+        """Strip the buttons from the flow message once it's done."""
+        try:
+            await interaction.message.edit(view=discord.ui.View())
+        except discord.HTTPException:
+            pass
+
+
+#*************************************************************************************************
+# Brand selection
+#*************************************************************************************************
+class CarBrands(GarageView):
     @discord.ui.button(label="Mazda", style=discord.ButtonStyle.primary)
     async def mazda_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
         self.car.vendor = "Mazda"
-        next_option = MazdaList(self.car)
-        await interaction.response.edit_message(view=next_option)
-
-            
+        await interaction.response.edit_message(
+            content="Pick your model and engine:", view=MazdaList(self.car)
+        )
 
     @discord.ui.button(label="Toyota", style=discord.ButtonStyle.primary)
     async def toyota_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
         await interaction.response.send_message("Sorry, eh", ephemeral=True)
 
-#*************************************************************************************************
-# This class will create a list of available Mazda Car models.
-#*************************************************************************************************
-class MazdaList(discord.ui.View):
-    def __init__(self, car_obj):
-        super().__init__()
-        self.car = car_obj
 
+#*************************************************************************************************
+# Mazda model + engine selection
+#*************************************************************************************************
+class MazdaList(GarageView):
     # Mazda Car Model Selection.
     @discord.ui.select(placeholder="Select your Model", options=[
         discord.SelectOption(label="Mazda 2", description="Subcompact sedan/hatchback"),
@@ -54,10 +111,11 @@ class MazdaList(discord.ui.View):
         discord.SelectOption(label="CX-50", description="Midsize SUV"),
         discord.SelectOption(label="CX-9", description="Full-size SUV"),
         discord.SelectOption(label="CX-90", description="Full-size SUV")])
-    
     async def model_select_callback(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.car.model = select.values[0] # Store selected model for later use
-        await interaction.response.defer() # Defer response to allow for confirmation without sending multiple messages
+        if not await self._check_member(interaction):
+            return
+        self.car.model = select.values[0]  # Store selected model for later use
+        await interaction.response.defer()  # Stops the spinner; no extra message
 
     # Engine Size Selection.
     @discord.ui.select(placeholder="Select engine size", options=[
@@ -66,57 +124,128 @@ class MazdaList(discord.ui.View):
         discord.SelectOption(label="2.5L", description="2.5L engine option"),
         discord.SelectOption(label="2.5L Turbo", description="2.5L Turbo engine option")])
     async def engine_select_callback(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.car.engine_size = select.values[0] # Store selected engine for later use
-        await interaction.response.defer() # Defer response to allow for confirmation without sending multiple messages
+        if not await self._check_member(interaction):
+            return
+        self.car.engine_size = select.values[0]  # Store selected engine for later use
+        await interaction.response.defer()  # Stops the spinner; no extra message
 
     # Back button to return to model selection view
-    @discord.ui.button(label="Go back", style=discord.ButtonStyle.secondary) # Button to return to model selection view
+    @discord.ui.button(label="Go back", style=discord.ButtonStyle.secondary)
     async def back_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
-        back_option = CarBrands(self.car)
-        await interaction.response.edit_message(view=back_option) # Send user back to model selection view when back button is clicked SEE: ModelButtons class above
+        if not await self._check_member(interaction):
+            return
+        await interaction.response.edit_message(
+            content="Pick your car brand:", view=CarBrands(self.car)
+        )
 
-    # Confirm button to finalize selection and display chosen model and engine
-    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success) # Button to confirm selection and display chosen model and engine
+    # Confirm button to finalize selection and move on to tune status.
+    @discord.ui.button(label="Confirm", style=discord.ButtonStyle.success)
     async def confirm_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if hasattr(self.car, 'model') and hasattr(self.car, 'engine_size'):
-            next_option = IsTunedButtons(self.car)
-            await interaction.response.edit_message(content="Are you currently tuned?",view=next_option)
-        else:
-            await interaction.response.send_message("Please select both a model and an engine.", ephemeral=True)
+        if not await self._check_member(interaction):
+            return
+        if self.car.model is None or self.car.engine_size is None:
+            await interaction.response.send_message(
+                "Please select both a model and an engine.", ephemeral=True
+            )
+            return
+        await interaction.response.edit_message(
+            content="Are you currently tuned?", view=IsTunedButtons(self.car)
+        )
+
 
 #*************************************************************************************************
-# This class will create buttons to ask if the user's car is tuned. This will be used to determine if the user needs to input their tune revision or not.
+# Tune status
 #*************************************************************************************************
-class IsTunedButtons(discord.ui.View):
-    def __init__(self, car_obj):
-        super().__init__()
-        self.car = car_obj
-
+class IsTunedButtons(GarageView):
     @discord.ui.button(label="Yes", style=discord.ButtonStyle.success)
     async def yes_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
         self.car.is_tuned = True
-        next_option = TuneRevisionInput(self.car)
-        await interaction.response.send_modal(next_option)
-    
+        await interaction.response.send_modal(TuneRevisionInput(self.car))
+        # Close the flow message so the buttons can't be re-clicked while
+        # the modal is open. Cancelling the modal means starting !caradd over.
+        await self._close_flow(interaction)
+
     @discord.ui.button(label="No", style=discord.ButtonStyle.danger)
     async def no_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
         self.car.is_tuned = False
         self.car.tune_revision = "N/A"
         await interaction.response.defer(ephemeral=True)
-        await database_obj.sync_car_info(interaction, self.car)
-        await interaction.followup.send("Car data saved to DB")
+        saved = await _save_car_entry(interaction, self.car)
+        if saved:
+            await self._close_flow(interaction)
+
 
 class TuneRevisionInput(discord.ui.Modal, title="Tune Revision Input"):
+    """Modal for inputting tune revision."""
+
     def __init__(self, car_obj):
         super().__init__()
         self.car = car_obj
 
-    """Modal for inputting tune revision."""
-    tune_revision = ui.TextInput(label="Tune Revision", placeholder="Enter your tune revision (e.g. v1.0, v1.1, etc.)", required=True)
+    tune_revision = ui.TextInput(
+        label="Tune Revision",
+        placeholder="Enter your tune revision (e.g. v1.0, v1.1, etc.)",
+        required=True,
+    )
+
     async def on_submit(self, interaction: discord.Interaction):
         self.car.tune_revision = self.tune_revision.value
         await interaction.response.defer(ephemeral=True)
-        await database_obj.sync_car_info(interaction, self.car)
-        await interaction.followup.send("Car data is saved to DB")
+        await _save_car_entry(interaction, self.car)
 
-        
+
+#*************************************************************************************************
+# Scrap confirmation (!carremove)
+#*************************************************************************************************
+class ScrapConfirm(discord.ui.View):
+    """Confirm-or-cancel view for scrapping a car."""
+
+    def __init__(self, db, user_id, car_id, label, timeout=120):
+        super().__init__(timeout=timeout)
+        self.db = db
+        self.user_id = user_id
+        self.car_id = car_id
+        self.label = label
+
+    async def _check_member(self, interaction):
+        if interaction.user.id != self.user_id:
+            await interaction.response.send_message(
+                "This isn't your garage flow.", ephemeral=True
+            )
+            return False
+        return True
+
+    @discord.ui.button(label="Yes, scrap it", style=discord.ButtonStyle.danger)
+    async def scrap(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        try:
+            deleted = await self.db.delete_car(self.user_id, self.car_id)
+        except DatabaseNotConfigured:
+            await interaction.response.send_message(DB_NOT_SET_UP, ephemeral=True)
+            return
+        self.stop()
+        if deleted:
+            await interaction.response.edit_message(
+                content=f"🔧 **{self.label}** has been sent to Harold for scrap. ⚰️",
+                view=discord.ui.View(),
+            )
+        else:
+            await interaction.response.edit_message(
+                content="Hmm, that car's already gone.",
+                view=discord.ui.View(),
+            )
+
+    @discord.ui.button(label="No, keep it", style=discord.ButtonStyle.secondary)
+    async def keep(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        self.stop()
+        await interaction.response.edit_message(
+            content=f"Kept **{self.label}**. Harold is disappointed.",
+            view=discord.ui.View(),
+        )

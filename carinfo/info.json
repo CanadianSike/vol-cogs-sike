@@ -1,27 +1,28 @@
 {
     "author": [
-        "Modifier: CanadianSike"
+        "CanadianSike"
     ],
-    "description": "Allow users to store their car mods and information",
+    "description": "Let members track their garage: cars, mods, and tune revisions per member, stored in PostgreSQL.",
     "disabled": false,
-    "end_user_data_statement": "This cog stores User ID's for the purposes of storing user(s) car information2.",
+    "end_user_data_statement": "This cog stores Discord user IDs together with the car information members submit (vendor, model, engine size, mods, and tune revision).",
     "hidden": false,
+    "install_msg": "Owner setup: run `!db` to configure the PostgreSQL connection, then members can use `!caradd`.",
     "min_python_version": [
         3,
-        7,
-        2
+        9,
+        0
     ],
     "name": "Carinfo",
-    "permissions": [
-        "TBD"
-    ],
+    "permissions": [],
     "required_cogs": {},
     "requirements": [
-        "asyncpg"
+        "psycopg2-binary"
     ],
-    "short": "TBD",
+    "short": "Garage tracker: cars, mods & tune revisions",
     "tags": [
-        "TBD"
+        "utility",
+        "garage",
+        "cars"
     ],
     "type": "COG"
 }
