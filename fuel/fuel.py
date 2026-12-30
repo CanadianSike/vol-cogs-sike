@@ -15,6 +15,7 @@ from redbot.core import commands, Config
 
 from .fuel_parser import (
     FuelioParseError,
+    MPGE_KWH,
     compute_tanks,
     economy_display,
     parse_fuelio_csv,
@@ -53,6 +54,8 @@ def _mpg_str(mpg, fuel_unit):
     if fuel_unit == "L":
         # L/100km is the metric convention; invert for display
         return f"{235.215 / mpg:.1f} L/100km"
+    if fuel_unit == "kWh":
+        return f"{mpg:.1f} mi/kWh"
     return f"{mpg:.1f} MPG"
 
 
@@ -155,8 +158,11 @@ class Fuel(commands.Cog):
                 continue
 
             s = report["stats"]
+            is_ev = report["fuel_unit"] == "kWh"
+            vol_word = "charges" if is_ev else "fill-ups"
+            icon = "⚡" if is_ev else "⛽"
             lines.append(
-                f"✅ **{name}** — {report['inserted']} fill-ups added, "
+                f"✅ **{name}** — {report['inserted']} {vol_word} added, "
                 f"{report['skipped']} duplicate(s) skipped"
             )
             if report["parse_skipped"]:
@@ -167,11 +173,11 @@ class Fuel(commands.Cog):
             if s["first_date"]:
                 lines.append(
                     f"📅 {_fmt_date(s['first_date'])} → {_fmt_date(s['last_date'])} · "
-                    f"{s['fillups']} fill-ups · {s['tanks']} tank(s) computed"
+                    f"{s['fillups']} {vol_word} · {s['tanks']} tank(s) computed"
                 )
             if s["avg_mpg"]:
                 lines.append(
-                    f"⛽ Avg {_mpg_str(s['avg_mpg'], report['fuel_unit'])} · "
+                    f"{icon} Avg {_mpg_str(s['avg_mpg'], report['fuel_unit'])} · "
                     f"spent {_fmt_money(s['total_spend'])}"
                 )
         await ctx.reply("\n".join(lines) if lines else "Nothing to import.")
@@ -212,6 +218,7 @@ class Fuel(commands.Cog):
             stats = summarize(rows, tanks, veh["dist_unit"], veh["fuel_unit"])
 
             unit = "mi" if veh["dist_unit"] != "km" else "km"
+            vol_unit = "kWh" if veh["fuel_unit"] == "kWh" else "gal"
             recent = []
             for r, t in list(zip(rows, tanks))[-5:]:
                 flag = ""
@@ -222,9 +229,9 @@ class Fuel(commands.Cog):
                 mpg = economy_display(t["mpg"], veh["fuel_unit"]) if t else "—"
                 recent.append(
                     f"`{_fmt_date(r['date'])}` — {_fmt_miles(r['odometer'])} {unit}, "
-                    f"{r['fuel']:.2f} gal{flag} — {mpg}"
+                    f"{r['fuel']:.2f} {vol_unit}{flag} — {mpg}"
                 )
-            value = "\n".join(recent) if recent else "*no fill-ups yet*"
+            value = "\n".join(recent) if recent else f"*no {'charges' if veh['fuel_unit'] == 'kWh' else 'fill-ups'} yet*"
             if stats["avg_mpg"]:
                 value += (
                     f"\n— avg **{_mpg_str(stats['avg_mpg'], veh['fuel_unit'])}** "
@@ -281,7 +288,7 @@ class Fuel(commands.Cog):
             unit = "mi" if veh["dist_unit"] != "km" else "km"
 
             lines = [
-                f"**Fill-ups:** {s['fillups']} ({s['tanks']} tanks computed)",
+                f"**{'Charges' if veh['fuel_unit'] == 'kWh' else 'Fill-ups'}:** {s['fillups']} ({s['tanks']} tanks computed)",
                 f"**Period:** {_fmt_date(s['first_date'])} → {_fmt_date(s['last_date'])}",
             ]
             if s["avg_mpg"]:
@@ -296,7 +303,8 @@ class Fuel(commands.Cog):
                     f"({ _fmt_miles(s['first_odo'])} → {_fmt_miles(s['last_odo'])})"
                 )
             lines.append(
-                f"**Fuel:** {s['total_fuel_gal']:.1f} gal · "
+                f"**Fuel:** {s['total_fuel_gal']:.1f} "
+                f"{'kWh' if veh['fuel_unit'] == 'kWh' else 'gal'} · "
                 f"**Spent:** {_fmt_money(s['total_spend'])}"
             )
             embed.add_field(name=f"🚗 {veh['name']}", value="\n".join(lines), inline=False)
@@ -328,15 +336,20 @@ class Fuel(commands.Cog):
             tank_count = 0
             for veh in data["vehicles"].values():
                 rows = veh["logs"]
+                is_ev = veh["fuel_unit"] == "kWh"
                 tanks = compute_tanks(rows, veh["dist_unit"], veh["fuel_unit"])
                 for r, t in zip(rows, tanks):
                     spend += r["total_price"] or 0.0
                     if t:
                         total_dist += t["dist_mi"]
-                        total_fuel += t["fuel_gal"]
+                        # Normalize energy to gallon-equivalents for MPGe comparison
+                        energy = t["fuel_gal"] / MPGE_KWH if is_ev else t["fuel_gal"]
+                        total_fuel += energy
                         tank_count += 1
-                        if best is None or t["mpg"] > best:
-                            best = t["mpg"]
+                        # EV economy in MPGe (mi/kWh × 33.7) for fair comparison
+                        eff = t["mpg"] * MPGE_KWH if is_ev else t["mpg"]
+                        if best is None or eff > best:
+                            best = eff
             if tank_count < MIN_TANKS_FOR_BOARD and mode != "spend":
                 continue
             avg = (total_dist / total_fuel) if total_fuel > 0 else None

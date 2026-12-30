@@ -1,10 +1,15 @@
 """Fuelio CSV parsing + economy math for the fuel cog.
 
 Fuelio exports are multi-section CSVs marked with '## Section' lines
-(Vehicle, Log, CostCategories, Costs, FavStations, Pictures). Column
-names shift between app versions ('Date' vs 'Data') and the unit
+(Vehicle, Log, CostCategories, Costs, FavStations, Pictures, Category).
+Column names shift between app versions ('Date' vs 'Data') and the unit
 settings live in the header names themselves ('Odo (mi)' vs 'Odo (km)',
 'Fuel (gal)' vs 'Fuel (litres)'), so header matching is lenient.
+
+EV support: Fuelio EV exports carry a 'kWh' column instead of 'Fuel (gal)'.
+When detected, fuel_unit is set to 'kWh', economy is reported as mi/kWh,
+and the leaderboard converts to MPGe (EPA 33.7 kWh ≡ 1 gal) for fair
+cross-powertrain comparison.
 
 The per-tank economy rule was verified against real exports
 (cx5.csv + mazda3.csv, Dec 2026): 143/143 tanks match Fuelio's own
@@ -28,6 +33,8 @@ KM_PER_MILE = 1.609344
 L_PER_GAL = 3.785411784
 # L/100km = 235.215 / MPG(US)
 MPG_TO_L100K = 235.2146
+# EPA gallon-equivalent for MPGe: 33.7 kWh ≡ 1 gallon of gasoline
+MPGE_KWH = 33.7
 
 _SECTION_RE = re.compile(r'^"?\s*##\s*([A-Za-z]+)"?\s*$')
 _UNIT_PAREN_RE = re.compile(r"\(([^)]*)\)\s*$")
@@ -39,6 +46,7 @@ _COLUMN_ALIASES = {
     "odo": "odometer",
     "odometer": "odometer",
     "fuel": "fuel",
+    "kwh": "fuel",  # EV exports: kWh column maps to the same volume field
     "full": "full",
     "price": "price",
     "mpg": "mpg",
@@ -100,14 +108,18 @@ def _base_header(h):
 
 
 def _detect_units(header_row):
-    """Units from header names: 'Odo (mi)', 'Fuel (litres)' etc."""
+    """Units from header names: 'Odo (mi)', 'Fuel (litres)', bare 'kWh' etc."""
     dist_unit = fuel_unit = None
     for h in header_row:
+        base = _base_header(h)
+        # EV detection: a 'kWh' column (with or without parenthetical) marks electric
+        if base.startswith("kwh"):
+            fuel_unit = "kWh"
+            continue
         m = _UNIT_PAREN_RE.search(h)
         if not m:
             continue
         unit = m.group(1).strip().lower()
-        base = _base_header(h)
         if base.startswith("odo"):
             if unit.startswith("mi"):
                 dist_unit = "mi"
@@ -278,7 +290,7 @@ def parse_fuelio_csv(text):
             logs[-1]["fuel_type"] = int(ft)
 
     if not logs:
-        raise FuelioParseError("no usable fill-up rows in the Log section")
+        raise FuelioParseError("no usable rows in the Log section")
 
     logs.sort(key=lambda l: (l["date"], l["odometer"] or 0))
     return {"vehicle": vehicle, "logs": logs, "skipped_rows": skipped}
@@ -305,11 +317,17 @@ def vehicle_display_name(vehicle):
 
 
 def to_mi_gal(dist, fuel, dist_unit, fuel_unit):
-    """Normalize a distance/volume pair to miles + US gallons."""
+    """Normalize distance to miles; fuel stays in the vehicle's unit.
+
+    For gas vehicles this yields miles + US gallons (converting from L if
+    needed). For EVs (fuel_unit='kWh') the energy stays in kWh — the
+    economy figure is then mi/kWh rather than MPG.
+    """
     if dist_unit == "km":
         dist /= KM_PER_MILE
     if fuel_unit == "L":
         fuel /= L_PER_GAL
+    # fuel_unit == "kWh": no conversion, energy is already in kWh
     return dist, fuel
 
 
@@ -318,6 +336,10 @@ def compute_tanks(logs, dist_unit, fuel_unit):
 
     Returns a list parallel to `logs`: each entry is None (no computable
     window) or {"dist_mi": float, "fuel_gal": float, "mpg": float}.
+
+    For gas vehicles, mpg = miles per US gallon. For EVs (fuel_unit='kWh'),
+    fuel_gal holds kWh and mpg = mi/kWh. The field names are legacy — the
+    values are always in the vehicle's native energy unit.
     Implements the rule verified against Fuelio's own mpg column.
     """
     results = []
@@ -382,4 +404,6 @@ def economy_display(mpg, fuel_unit):
         return "—"
     if fuel_unit == "L":
         return f"{MPG_TO_L100K / mpg:.1f} L/100km"
+    if fuel_unit == "kWh":
+        return f"{mpg:.1f} mi/kWh"
     return f"{mpg:.1f} MPG"
