@@ -5,7 +5,9 @@
     "disabled" : false,
     "short" : "check images for spam via a settable list",
     "description" : "Allows one to upload images to a filter in order to scan and block similar images uploaded from users.",
+    "end_user_data_statement": "This cog does not persistently store data or metadata about users.",
     "requirements": ["pillow~=12.2.0", "imagehash~=4.3.2"],
     "min_bot_version": "3.5.17",
+    "min_python_version": [3, 10, 0],
     "tags": ["utility", "antispam", "spam", "moderation"]
 }
