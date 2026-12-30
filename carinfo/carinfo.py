@@ -6,7 +6,7 @@ Commands:
   ?carremove   scrap a car from your garage (with confirmation)
   ?carrev      update a car's tune revision (hybrid: prefix and /)
   ?cartune     set whether a car is currently tuned (hybrid: prefix and /)
-  ?caraddmod   add mods to one of your cars (interactive menu, or by hand)
+  ?carmodadd   add mods to one of your cars (interactive menu, or by hand)
   ?carmoddel   remove mods from one of your cars (menu, or by hand)
   ?db          owner-only database management panel
 """
@@ -247,13 +247,13 @@ class CarInfo(commands.Cog):
             except DatabaseNotConfigured:
                 await ctx.send(DB_NOT_SET_UP)
 
-    @commands.command(name="caraddmod")
-    async def caraddmod(self, ctx, model_name: str = None, *, mod_name: str = None):
+    @commands.command(name="carmodadd")
+    async def carmodadd(self, ctx, model_name: str = None, *, mod_name: str = None):
         """Add mods to one of your cars.
 
-        ?caraddmod                          — menu: pick a car, then mods
-        ?caraddmod Mazda3                   — menu for that car
-        ?caraddmod Mazda3 Custom Mod Name   — add by hand
+        ?carmodadd                          — menu: pick a car, then mods
+        ?carmodadd Mazda3                   — menu for that car
+        ?carmodadd Mazda3 Custom Mod Name   — add by hand
         """
         # manual path (car AND mod given) — unchanged behaviour
         if model_name and mod_name:
@@ -315,7 +315,7 @@ class CarInfo(commands.Cog):
         async def select_callback(interaction: discord.Interaction):
             if interaction.user.id != ctx.author.id:
                 return await interaction.response.send_message(
-                    "This isn't your garage flow — run `?caraddmod` yourself.",
+                    "This isn't your garage flow — run `?carmodadd` yourself.",
                     ephemeral=True,
                 )
             car_id = int(select.values[0])
@@ -376,14 +376,19 @@ class CarInfo(commands.Cog):
             car_mods = mods.get(car["id"], [])
             if not car_mods:
                 return await ctx.send(
-                    f"**{_car_label(car)}** has no mods yet — add some with `?caraddmod`."
+                    f"**{_car_label(car)}** has no mods yet — add some with `?carmodadd`."
                 )
             view = ModPicker(self, ctx.author.id, car, car_mods, "del")
             return await ctx.send(
                 f"Pick mods to remove from **{_car_label(car)}**:", view=view
             )
 
-        # no arguments — car dropdown first
+        # no arguments — car dropdown first (only cars that have mods)
+        modded_cars = [c for c in cars if mods.get(c["id"])]
+        if not modded_cars:
+            return await ctx.send(
+                "None of your cars have mods yet — add some with `?carmodadd`."
+            )
         options = [
             discord.SelectOption(
                 label=_car_label(car)[:100],
@@ -394,7 +399,7 @@ class CarInfo(commands.Cog):
                 )[:100],
                 value=str(car["id"]),
             )
-            for car in cars
+            for car in modded_cars
         ]
         select = ui.Select(
             placeholder="Choose a car...",
@@ -416,7 +421,7 @@ class CarInfo(commands.Cog):
                 return await interaction.response.edit_message(
                     content=(
                         f"**{_car_label(car)}** has no mods — add some with "
-                        "`?caraddmod`."
+                        "`?carmodadd`."
                     ),
                     view=ui.View(),
                 )

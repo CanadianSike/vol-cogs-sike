@@ -252,7 +252,7 @@ class ScrapConfirm(discord.ui.View):
 
 
 #*************************************************************************************************
-# Mod catalog + picker (?caraddmod / ?carmoddel)
+# Mod catalog + picker (?carmodadd / ?carmoddel)
 #*************************************************************************************************
 def _car_label(car):
     """'Mazda 3 2.5L' — the vendor is dropped when the model already
