@@ -2,7 +2,7 @@
 
 Commands:
   ?caradd      add a car to your garage (interactive flow)
-  ?carlist     show your garage: cars, mods, tune status
+  ?garage      show your garage: cars, mods, tune status
   ?carremove   scrap a car from your garage (with confirmation)
   ?carrev      update a car's tune revision (hybrid: prefix and /)
   ?cartune     set whether a car is currently tuned (hybrid: prefix and /)
@@ -67,7 +67,7 @@ class CarInfo(commands.Cog):
         if not hits:
             hits = [c for c in cars if q in norm(c["model"])]
         if not hits:
-            return None, f"No car matching **{query}** in your garage. Check `?carlist`."
+            return None, f"No car matching **{query}** in your garage. Check `?garage`."
         if len(hits) > 1:
             listing = "\n".join(
                 f"• {c['vendor']} {c['model']} {c['engine_size']}" for c in hits
@@ -87,8 +87,8 @@ class CarInfo(commands.Cog):
         view = CarBrands(car_obj=grab_user)
         await ctx.send("Pick your car brand:", view=view)
 
-    @commands.command(name="carlist")
-    async def carlist(self, ctx):
+    @commands.command(name="garage", aliases=["carlist"])
+    async def garage(self, ctx):
         """Show your garage: cars, mods, and tune status."""
         try:
             cars = await self.db.get_cars(ctx.author.id)
@@ -215,7 +215,7 @@ class CarInfo(commands.Cog):
                         f"**{new_revision}**!"
                     )
                 else:
-                    await ctx.send("❌ Could not update that car — check `?carlist`.")
+                    await ctx.send("❌ Could not update that car — check `?garage`.")
             except DatabaseNotConfigured:
                 await ctx.send(DB_NOT_SET_UP)
 
