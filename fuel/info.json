@@ -6,7 +6,7 @@
     "description": "Import Fuelio CSV exports into a shared Postgres database, track per-tank economy, and compete on a server leaderboard (avg MPG, best tank, total spend).",
     "end_user_data_statement": "Stores vehicle details (make, model, year, VIN, plate) and fuel log entries (date, odometer, volume, prices, station) attached by members, tied to their Discord user ID. Location coordinates from exports are deliberately discarded.",
     "tags": ["fuel", "fuelio", "mpg", "vehicles"],
-    "min_python_version": [3, 11],
+    "min_python_version": [3, 11, 0],
     "requirements": ["psycopg2-binary"],
     "type": "COG"
 }
