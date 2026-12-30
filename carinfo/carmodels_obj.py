@@ -7,7 +7,7 @@ command may click it, and the flow always ends in exactly one confirmation.
 import discord
 from discord import ui
 
-from .database_obj import DatabaseNotConfigured, DB_NOT_SET_UP
+from .database_obj import DatabaseNotConfigured, DB_NOT_SET_UP, normalize_revision
 
 
 class UserCarInfo:
@@ -188,12 +188,22 @@ class TuneRevisionInput(discord.ui.Modal, title="Tune Revision Input"):
 
     tune_revision = ui.TextInput(
         label="Tune Revision",
-        placeholder="Enter your tune revision (e.g. v1.0, v1.1, etc.)",
+        placeholder="Enter your tune revision (e.g. 1.0, 1.1, 2.3 — the 'v' is optional)",
         required=True,
     )
 
     async def on_submit(self, interaction: discord.Interaction):
-        self.car.tune_revision = self.tune_revision.value
+        try:
+            self.car.tune_revision = normalize_revision(
+                self.tune_revision.value
+            )
+        except ValueError as e:
+            await interaction.response.defer(ephemeral=True)
+            await interaction.followup.send(
+                f"\u274c {e}.\nRun `?caradd` again to try once more.",
+                ephemeral=True,
+            )
+            return
         await interaction.response.defer(ephemeral=True)
         await _save_car_entry(interaction, self.car)
 

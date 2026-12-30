@@ -21,6 +21,7 @@ from .database_obj import (
     DatabaseNotConfigured,
     DB_NOT_SET_UP,
     DbPanel,
+    normalize_revision,
 )
 
 
@@ -193,10 +194,14 @@ class CarInfo(commands.Cog):
     )
     @app_commands.describe(
         model_name='The model of your car. Ex. "Mazda3".',
-        new_revision='The new revision version. Ex. "V1.0", "V2.1"',
+        new_revision='The new revision version. Ex. "1.0", "1.1", "2.3" (the "v" is optional)',
     )
     async def carrev(self, ctx: commands.Context, model_name: str, new_revision: str):
         async with ctx.typing():  # Needed for "/" commands to work in this context
+            try:
+                new_revision = normalize_revision(new_revision)
+            except ValueError as e:
+                return await ctx.send(f"\u274c {e}\nEx. `?carrev Mazda3 1.1`")
             try:
                 car, err = await self._resolve_car(ctx.author.id, model_name)
                 if err:

@@ -6,6 +6,7 @@ asyncio.to_thread because psycopg2 is synchronous.
 """
 
 import asyncio
+import re
 
 import discord
 from discord import ui
@@ -21,6 +22,41 @@ DB_NOT_SET_UP = (
 
 class DatabaseNotConfigured(Exception):
     """Raised when DB credentials are missing from the cog config."""
+
+
+# Tune revisions are stored canonically as "X.Y" ("1.0", "1.1", "2.3").
+# Members may type "v1", "V 1.0", "rev 2.3" etc. — normalize_revision()
+# folds all of those into the canonical form. Non-version sentinels
+# (empty, N/A, unset) pass through in canonical form.
+_REV_PREFIX = re.compile(
+    r"^(?:rev(?:ision)?|ver(?:sion)?|r|v)[\s.\-_]*", re.IGNORECASE
+)
+_REV_NUM = re.compile(r"^(\d{1,3})(?:\.(\d{1,3}))?$")
+
+
+def normalize_revision(value):
+    """Canonicalise a tune revision to 'X.Y' form.
+
+    'v1'/'V 1'/'1' -> '1.0'; 'rev 1.1'/'VERSION 2.3' -> '1.1'/'2.3'.
+    Sentinels ('', 'n/a', 'unset') come back in canonical form;
+    anything that isn't a version number raises ValueError.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    low = text.lower()
+    if low in ("", "n/a", "na", "n.a."):
+        return "N/A"
+    if low == "unset":
+        return "unset"
+    body = _REV_PREFIX.sub("", text, count=1).strip()
+    m = _REV_NUM.match(body)
+    if not m:
+        raise ValueError(
+            f"'{value}' isn't a tune version — use forms like 1.0, 1.1, 2.3 "
+            "(the 'v' is optional)"
+        )
+    return f"{int(m.group(1))}.{int(m.group(2) or 0)}"
 
 
 class CarDatabase:
@@ -141,6 +177,7 @@ class CarDatabase:
 
     async def add_car(self, user_id, vendor, model, engine_size, is_tuned, tune_revision):
         """Insert a car. Returns 1 if added, 0 if already in the garage."""
+        tune_revision = normalize_revision(tune_revision)
 
         def q(cur):
             cur.execute(
@@ -176,6 +213,7 @@ class CarDatabase:
         return await self._run(q)
 
     async def update_revision(self, user_id, car_id, revision):
+        revision = normalize_revision(revision)
         def q(cur):
             cur.execute(
                 """
