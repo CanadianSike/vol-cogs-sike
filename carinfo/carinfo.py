@@ -15,7 +15,7 @@ import discord
 from discord import ui, app_commands
 from redbot.core import commands, Config
 
-from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm, ModPicker, _car_label
+from .carmodels_obj import UserCarInfo, CarBrands, ScrapConfirm, ModPicker, _car_label, _car_emoji
 from .database_obj import (
     CarDatabase,
     DatabaseNotConfigured,
@@ -105,15 +105,16 @@ class CarInfo(commands.Cog):
         tuned_count = 0
         for car in cars:
             label = _car_label(car)
+            emoji = _car_emoji(car)
             if car["is_tuned"]:
                 tuned_count += 1
                 rev = car["tune_revision"]
                 if rev and rev != "N/A":
-                    status = f"✅ **{label}** — Tuned · REV {rev}"
+                    status = f"{emoji} **{label}** — Tuned · REV {rev}"
                 else:
-                    status = f"✅ **{label}** — Tuned"
+                    status = f"{emoji} **{label}** — Tuned"
             else:
-                status = f"❌ **{label}** — Not tuned"
+                status = f"{emoji} **{label}** — Not tuned"
             car_mods = mods.get(car["id"], [])
             if car_mods:
                 mod_text = ", ".join(car_mods)

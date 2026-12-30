@@ -394,6 +394,36 @@ def _car_label(car):
     return f"{name} {engine}".strip()
 
 
+# Body-style emoji for garage lines: 🏎️ performance, 🛻 pickup, 🚙 SUV,
+# 🚗 everything else. First keyword match wins (order matters: sports
+# names like 'GR Corolla' must be checked before generic fallbacks).
+_EMOJI_RULES = [
+    # (keywords, emoji)
+    (("gr corolla", "gr86", "gr yaris", "supra", "mx-5", "mx5", "miata",
+      "86", "brz", "type r", "sti", "lancer evolution", "evo", "civic si",
+      "veloster n", "focus rs", "golf r"), "🏎️"),
+    (("tacoma", "tundra", "hilux", "ranger", "frontier", "ridgeline",
+      "f-150", "f150", "f-250", "f250", "f-350", "silverado", "sierra",
+      "ram 1500", "ram 2500", "ram 3500", "gladiator", "canyon",
+      "colorado", "raptor"), "🛻"),
+    (("4runner", "cx-", "rav4", "cr-v", "crv", "highlander", "land cruiser",
+      "prado", "sequoia", "explorer", "escape", "pilot", "passport", "mdx",
+      "rx ", " nx", " gx", " lx", "xc", "q5", "q7", "q3", "glc", "gle",
+      "x3", "x5", "x6", "macan", "cayenne", "rogue", "murano", "tucson",
+      "sorento", "sportage", "cherokee", "wrangler", "bronco", "tahoe",
+      "suburban", "escalade", "durango", "corolla cross"), "🚙"),
+]
+
+
+def _car_emoji(car):
+    """Body-style emoji for a garage line (see _EMOJI_RULES)."""
+    model = (car.get("model") or "").lower()
+    for keywords, emoji in _EMOJI_RULES:
+        if any(k in model for k in keywords):
+            return emoji
+    return "🚗"
+
+
 # Common mods for the garage menu, as (name, category) pairs. Category is
 # shown as the option description. Discord allows max 25 options per
 # select — keep the list at or under that (the picker slices defensively).
