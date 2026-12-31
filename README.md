@@ -1,6 +1,6 @@
 # vol-cogs-sike
 
-Red-DiscordBot cogs — a fork of [Flip-volunteers/vol-cogs](https://github.com/Flip-volunteers/vol-cogs) with garage and fuel cogs added.
+Red-DiscordBot cogs — a fork of [Flip-volunteers/vol-cogs](https://github.com/Flip-volunteers/vol-cogs) with garage, fuel & emoji-pack cogs added.
 
 **Requires:** Red 3.5+ · Python 3.11 for `fuel` (3.9 for `carinfo`) · a PostgreSQL database for the garage/fuel cogs (`psycopg2-binary` is the only pip dependency).
 
@@ -10,6 +10,7 @@ Red-DiscordBot cogs — a fork of [Flip-volunteers/vol-cogs](https://github.com/
 |---|---|---|
 | [carinfo](#carinfo) | CanadianSike | Garage tracker — cars, mods & tune revisions per member (PostgreSQL) |
 | [fuel](#fuel) | CanadianSike | Fuelio CSV import + mileage competition (PostgreSQL) |
+| [emojimanager](#emojimanager) | CanadianSike | Admin-uploaded emoji packs toggled per server — flair, reactions & decorations |
 | [imagechecker](#imagechecker) | Flip-volunteers | Perceptual-hash image spam detection |
 | [MessageMover](#messagemover) | Flip-volunteers | Right-click "move message to channel" |
 | [eventcog](#eventcog) | TrustyJAID (mod by CanadianSike) | Admin-approved member events |
@@ -67,6 +68,30 @@ Fuel-economy tracking built around real [Fuelio](https://fuelioapp.com) CSV expo
 | `?fuelboard [avg\|best\|spend]` *(alias `?fuelcomp`)* | Server leaderboard — avg MPG, best tank, or total spend (3 tanks minimum to qualify) |
 | `?fuelundo` | Undo one of your recent imports — pick the batch from a menu, confirm |
 | `?fuelsetup` | Owner-only (hidden): fuel DB credentials panel |
+
+---
+
+## emojimanager
+
+Admin-uploaded emoji packs, toggled per server. An admin uploads a zip of emoji images with `?emoji upload`; it's stored on the bot host (never committed to git) and toggled on/off from a button panel or commands. While a pack is on, the cog can add per-guild nickname flair, keyword reactions, and message decoration driven by the pack's optional `manifest.json`.
+
+- **Packs are plain zips:** png/gif/jpg images (≤ 256 KiB each, ≤ 50 per pack). Emoji names come from the filenames (`party_popper.gif` → `:party_popper:`), and a single wrapper folder is flattened automatically.
+- **Toggle-off is clean:** turning a pack off deletes exactly the emojis the bot created — never anything a human added.
+- **Panel buttons expire:** the toggle panel's buttons remove themselves after a minute of inactivity; `?emoji setup` brings them back.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `?emoji upload` | Store a pack — attach the zip to your message (admin) |
+| `?emoji setup` | Post or refresh the toggle panel in this channel (admin) |
+| `?emoji on <pack>` | Turn a pack on — uploads its emojis (admin) |
+| `?emoji off <pack>` | Turn a pack off — deletes the emojis it added (admin) |
+| `?emoji stop` | Turn every pack off and remove the panel (admin) |
+| `?emoji delete <pack>` | Delete a stored pack — removes its emojis everywhere plus the zip (admin) |
+| `?emoji setrole add\|remove\|list` | Owner-only: manage which roles may run the above |
+
+The group also answers to `?emojimanager …` (alias).
 
 ---
 

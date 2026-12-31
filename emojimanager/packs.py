@@ -1,6 +1,6 @@
-"""Pack storage, zip validation, and JSON state for the season cog.
+"""Pack storage, zip validation, and JSON state for the emojimanager cog.
 
-Packs are admin-uploaded zips stored locally on the bot host under season/packs/
+Packs are admin-uploaded zips stored locally on the bot host under emojimanager/packs/
 (never committed to git — see .gitignore). A pack is a flat zip of emoji images
 (png/gif/jpg, <= 256 KiB each — Discord's cap) plus an optional manifest.json:
 
@@ -9,7 +9,7 @@ Packs are admin-uploaded zips stored locally on the bot host under season/packs/
 
 Emoji names come from image filenames (christmas_tree.png -> :christmas_tree:).
 Runtime state (active packs, created emoji ids, panel message ids, nickname
-baseline) lives in season_state.json next to this file.
+baseline) lives in emojimanager_state.json next to this file.
 """
 import io
 import json
@@ -20,7 +20,7 @@ import zipfile
 
 COG_DIR = os.path.dirname(os.path.abspath(__file__))
 PACKS_DIR = os.path.join(COG_DIR, "packs")
-STATE_PATH = os.path.join(COG_DIR, "season_state.json")
+STATE_PATH = os.path.join(COG_DIR, "emojimanager_state.json")
 
 MAX_EMOJI_BYTES = 256 * 1024        # Discord hard cap per emoji
 MAX_PACK_EMOJIS = 50

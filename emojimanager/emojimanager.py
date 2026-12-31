@@ -1,10 +1,10 @@
-"""Season modes: admin-uploaded emoji packs, toggled per server.
+"""Emoji manager: admin-uploaded emoji packs, toggled per server.
 
-Packs are zips uploaded by admins (?season upload) and stored on the bot host
-under season/packs/ — never committed to git. Toggling a pack on uploads its
+Packs are zips uploaded by admins (?emoji upload) and stored on the bot host
+under emojimanager/packs/ — never committed to git. Toggling a pack on uploads its
 emojis rate-limit-safe and records the created ids; toggling off deletes
 exactly those. Collisions with existing server emojis go through a
-fix-now (rename dialog) / fix-later (auto-rename) flow. While a season is
+fix-now (rename dialog) / fix-later (auto-rename) flow. While a pack is
 active the cog applies per-guild nickname flair, keyword reactions, and
 message decoration — all driven by the pack's optional manifest.json.
 """
@@ -36,8 +36,8 @@ FLOW_TIMEOUT = 180.0      # seconds the collision A/B buttons stay live
 PANEL_BUTTON_TTL = 60.0   # seconds panel buttons stay live before auto-removal
 
 
-class Season(commands.Cog):
-    """Admin-uploaded seasonal emoji packs with per-server toggles."""
+class EmojiManager(commands.Cog):
+    """Admin-uploaded emoji packs with per-server toggles."""
 
     def __init__(self, bot):
         self.bot = bot
@@ -98,15 +98,15 @@ class Season(commands.Cog):
 
     # ------------------------------------------------------------- commands
 
-    @commands.group(name="season", invoke_without_command=True)
-    async def season(self, ctx):
-        """Season modes — admin-uploaded emoji packs, toggled per server."""
+    @commands.group(name="emoji", aliases=["emojimanager"], invoke_without_command=True)
+    async def emoji(self, ctx):
+        """Emoji manager — admin-uploaded emoji packs, toggled per server."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         packs = list_packs()
         if not packs:
-            await ctx.send("No packs stored yet. An admin can upload one: `?season upload` with a zip attached.")
+            await ctx.send("No packs stored yet. An admin can upload one: `?emoji upload` with a zip attached.")
             return
         gs = self._gs(ctx.guild.id)
         lines = []
@@ -116,20 +116,20 @@ class Season(commands.Cog):
             count = len(gs.get("pack_emojis", {}).get(name, []))
             state = f"🟢 ON ({count} emojis)" if on else "⚪ off"
             lines.append(f"{'🟢' if on else '⚪'} **{display}** (`{name}`) — {state}")
-        await ctx.send("**Season packs:**\n" + "\n".join(lines))
+        await ctx.send("**Emoji packs:**\n" + "\n".join(lines))
 
-    @season.command(name="upload")
-    async def season_upload(self, ctx):
-        """Store a season pack — attach the zip to the command message."""
+    @emoji.command(name="upload")
+    async def emoji_upload(self, ctx):
+        """Store an emoji pack — attach the zip to the command message."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         att = next((a for a in ctx.message.attachments if a.filename.lower().endswith(".zip")), None)
         if att is None:
-            await ctx.send("Attach the pack zip to your message — e.g. `?season upload` with **christmas.zip** attached.")
+            await ctx.send("Attach the pack zip to your message — e.g. `?emoji upload` with **christmas.zip** attached.")
             return
         try:
             data = await att.read()
@@ -155,18 +155,18 @@ class Season(commands.Cog):
         self._register_panel_view()
         await self._refresh_panel(ctx.guild)
 
-    @season.command(name="setup")
-    async def season_setup(self, ctx):
-        """Post (or refresh) the season toggle panel in this channel."""
+    @emoji.command(name="setup")
+    async def emoji_setup(self, ctx):
+        """Post (or refresh) the emoji toggle panel in this channel."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         packs = list_packs()
         if not packs:
-            await ctx.send("No packs stored yet — upload one with `?season upload` first.")
+            await ctx.send("No packs stored yet — upload one with `?emoji upload` first.")
             return
         gs = self._gs(ctx.guild.id)
         embed = self._panel_embed(ctx.guild, gs, packs)
@@ -188,40 +188,40 @@ class Season(commands.Cog):
         self._schedule_panel_expiry(ctx.guild.id, msg)
         save_state(self.state)
 
-    @season.command(name="on")
-    async def season_on(self, ctx, pack: str):
-        """Turn a season pack on (uploads its emojis)."""
+    @emoji.command(name="on")
+    async def emoji_on(self, ctx, pack: str):
+        """Turn an emoji pack on (uploads its emojis)."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         gs = self._gs(ctx.guild.id)
         await self._turn_on(ctx.guild, gs, sanitize_name(pack), ctx.channel, ctx.author)
         await self._refresh_panel(ctx.guild)
 
-    @season.command(name="off")
-    async def season_off(self, ctx, pack: str):
-        """Turn a season pack off (deletes the emojis it added)."""
+    @emoji.command(name="off")
+    async def emoji_off(self, ctx, pack: str):
+        """Turn an emoji pack off (deletes the emojis it added)."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         gs = self._gs(ctx.guild.id)
         await self._turn_off(ctx.guild, gs, sanitize_name(pack), ctx.channel)
         await self._refresh_panel(ctx.guild)
 
-    @season.command(name="stop")
-    async def season_stop(self, ctx):
-        """Turn every season off in this server and remove the panel."""
+    @emoji.command(name="stop")
+    async def emoji_stop(self, ctx):
+        """Turn every pack off in this server and remove the panel."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         gs = self._gs(ctx.guild.id)
         for pack in list(gs["active"]):
@@ -237,20 +237,20 @@ class Season(commands.Cog):
         gs["panel_message_id"] = None
         gs["panel_channel_id"] = None
         save_state(self.state)
-        await ctx.send("🌙 All seasons off; panel removed.")
+        await ctx.send("🌙 All packs off; panel removed.")
 
-    @season.command(name="delete")
-    async def season_delete(self, ctx, pack: str):
+    @emoji.command(name="delete")
+    async def emoji_delete(self, ctx, pack: str):
         """Delete a stored pack — removes its emojis from every server + the zip."""
         if ctx.guild is None:
             await ctx.send("Server commands only.")
             return
         if not await self._is_admin(ctx.author):
-            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            await ctx.send("❌ You need the emoji admin role (or be the owner) for that.")
             return
         pack = sanitize_name(pack)
         if pack not in list_packs():
-            await ctx.send(f"❌ Unknown pack `{pack}` — run `?season` to see what's stored.")
+            await ctx.send(f"❌ Unknown pack `{pack}` — run `?emoji` to see what's stored.")
             return
         removed = 0
         for gid, gs in list(self.state.get("guilds", {}).items()):
@@ -284,39 +284,39 @@ class Season(commands.Cog):
             msg += f" — removed {removed} emoji(s) across servers"
         await ctx.send(msg + ".")
 
-    @season.command(name="setrole")
+    @emoji.command(name="setrole")
     @commands.is_owner()
-    async def season_setrole(self, ctx, action: str, role: discord.Role = None):
-        """Manage season admin roles — `setrole add|remove <role>` or `setrole list`."""
+    async def emoji_setrole(self, ctx, action: str, role: discord.Role = None):
+        """Manage emoji admin roles — `setrole add|remove <role>` or `setrole list`."""
         action = action.lower()
         roles = list(await self.config.admin_roles())
         if action == "list":
             if not roles:
-                await ctx.send("No admin roles configured — only the owner can manage seasons.")
+                await ctx.send("No admin roles configured — only the owner can manage packs.")
                 return
             names = []
             for rid in roles:
                 r = ctx.guild.get_role(rid) if ctx.guild else None
                 names.append(r.mention if r else f"`{rid}`")
-            await ctx.send("**Season admin roles:** " + ", ".join(names))
+            await ctx.send("**Emoji admin roles:** " + ", ".join(names))
             return
         if role is None:
-            await ctx.send("Usage: `?season setrole add|remove <role>` or `?season setrole list`")
+            await ctx.send("Usage: `?emoji setrole add|remove <role>` or `?emoji setrole list`")
             return
         if action == "add":
             if role.id not in roles:
                 roles.append(role.id)
                 await self.config.admin_roles.set(roles)
-                await ctx.send(f"✅ {role.mention} can now manage seasons.")
+                await ctx.send(f"✅ {role.mention} can now manage packs.")
             else:
-                await ctx.send("That role already has season admin.")
+                await ctx.send("That role already has emoji admin.")
         elif action == "remove":
             if role.id in roles:
                 roles.remove(role.id)
                 await self.config.admin_roles.set(roles)
-                await ctx.send(f"🗑️ Removed season admin from {role.mention}.")
+                await ctx.send(f"🗑️ Removed emoji admin from {role.mention}.")
             else:
-                await ctx.send("That role isn't a season admin.")
+                await ctx.send("That role isn't an emoji admin.")
         else:
             await ctx.send("Use `add`, `remove`, or `list`.")
 
@@ -331,24 +331,24 @@ class Season(commands.Cog):
             status = f"ON — {count} emojis live" if on else "off"
             lines.append(f"{'🟢' if on else '⚪'} **{display}** — {status}")
         embed = discord.Embed(
-            title="🎛️ Season modes",
+            title="🎛️ Emoji manager",
             description="\n".join(lines) or "No packs stored.",
             color=discord.Color.green(),
         )
-        embed.set_footer(text=f"{guild.name} · toggle below · seasons stack")
+        embed.set_footer(text=f"{guild.name} · toggle below · packs stack")
         return embed
 
     def _make_panel_callback(self, pack_name: str):
         async def callback(interaction: discord.Interaction):
             if self._unloaded:
-                await interaction.response.send_message("Season cog is unloaded.", ephemeral=True)
+                await interaction.response.send_message("Emoji manager cog is unloaded.", ephemeral=True)
                 return
             guild = interaction.guild
             if guild is None:
                 await interaction.response.send_message("Server commands only.")
                 return
             if not await self._is_admin(interaction.user):
-                await interaction.response.send_message("❌ You need the season admin role for that.")
+                await interaction.response.send_message("❌ You need the emoji admin role for that.")
                 return
             await interaction.response.defer()
             gs = self._gs(guild.id)
@@ -361,20 +361,20 @@ class Season(commands.Cog):
 
     async def _offall_callback(self, interaction: discord.Interaction):
         if self._unloaded:
-            await interaction.response.send_message("Season cog is unloaded.", ephemeral=True)
+            await interaction.response.send_message("Emoji manager cog is unloaded.", ephemeral=True)
             return
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message("Server commands only.")
             return
         if not await self._is_admin(interaction.user):
-            await interaction.response.send_message("❌ You need the season admin role for that.")
+            await interaction.response.send_message("❌ You need the emoji admin role for that.")
             return
         await interaction.response.defer()
         gs = self._gs(guild.id)
         active = list(gs["active"])
         if not active:
-            await interaction.followup.send("No seasons are on.")
+            await interaction.followup.send("No packs are on.")
             return
         for pack in active:
             await self._turn_off(guild, gs, pack, None, interaction=interaction)
@@ -385,12 +385,12 @@ class Season(commands.Cog):
         packs = list_packs()
         for name in sorted(packs):
             display = str(packs[name].get("name") or name)[:64]
-            btn = discord.ui.Button(label=display, custom_id=f"season:toggle:{name}",
+            btn = discord.ui.Button(label=display, custom_id=f"emoji:toggle:{name}",
                                     style=discord.ButtonStyle.primary)
             btn.callback = self._make_panel_callback(name)
             view.add_item(btn)
         if packs:
-            off = discord.ui.Button(label="Off all", custom_id="season:offall",
+            off = discord.ui.Button(label="Off all", custom_id="emoji:offall",
                                     style=discord.ButtonStyle.danger, emoji="🚫")
             off.callback = self._offall_callback
             view.add_item(off)
@@ -447,7 +447,7 @@ class Season(commands.Cog):
     async def _turn_on(self, guild, gs: dict, pack_name: str, channel, user,
                        interaction: Optional[discord.Interaction] = None):
         if pack_name not in list_packs():
-            await self._say(channel, f"❌ Unknown pack `{pack_name}` — run `?season` to see what's stored.",
+            await self._say(channel, f"❌ Unknown pack `{pack_name}` — run `?emoji` to see what's stored.",
                             gs, interaction)
             return
         if pack_name in gs["active"]:
@@ -507,7 +507,7 @@ class Season(commands.Cog):
             channel = guild.system_channel or next(iter(guild.text_channels), None)
         if channel is None:
             await self._say(None, f"❌ **{pack_name}** has {len(collisions)} name collisions but nowhere to warn — "
-                                  "run `?season on` from a channel instead.", gs, interaction)
+                                  "run `?emoji on` from a channel instead.", gs, interaction)
             return
         requester_id = user.id
         preview = ", ".join(f"`{c}`" for c in collisions[:8])
@@ -576,11 +576,11 @@ class Season(commands.Cog):
                     new = sanitize_name(self.children[i].value)
                     if len(new) < 2:
                         await interaction.response.send_message(
-                            f"❌ `{old}`: new name needs 2+ chars (a-z, 0-9, _). Run `?season on {pack_name}` to retry.")
+                            f"❌ `{old}`: new name needs 2+ chars (a-z, 0-9, _). Run `?emoji on {pack_name}` to retry.")
                         return
                     if new.lower() in taken:
                         await interaction.response.send_message(
-                            f"❌ `{new}` is taken (existing emoji or another rename). Run `?season on {pack_name}` to retry.")
+                            f"❌ `{new}` is taken (existing emoji or another rename). Run `?emoji on {pack_name}` to retry.")
                         return
                     taken.add(new.lower())
                     renames[old] = new
@@ -651,7 +651,7 @@ class Season(commands.Cog):
     # ------------------------------------------------------------- behavior
 
     async def _apply_nickname(self, guild):
-        """Per-guild nickname flair from active seasons' manifest decos."""
+        """Per-guild nickname flair from active packs' manifest decos."""
         me = guild.me
         if me is None or self._unloaded:
             return
@@ -673,7 +673,7 @@ class Season(commands.Cog):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
-        """Keyword reactions from active seasons' packs."""
+        """Keyword reactions from active packs."""
         try:
             if self._unloaded or message.author.bot or message.guild is None:
                 return
@@ -709,7 +709,7 @@ class Season(commands.Cog):
                     except discord.HTTPException:
                         break
                 if added:
-                    break  # one season per message
+                    break  # one pack per message
         except Exception:
             pass  # never let the listener break message flow
 
