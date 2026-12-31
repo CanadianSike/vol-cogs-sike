@@ -420,6 +420,10 @@ TOYOTA_MODEL_DESC = {
     "Camry (XV10 · 1992-96)": "Wide-body midsize — 5S-FE four or V6",
     "Cressida (X80 · 1989-92)": "RWD 7M-GE inline-six — the last Cressida",
     "Land Cruiser (80 Series · 1991-97)": "Solid-axle overland legend — FJ80 then FZJ80",
+    "Celica (T230 · 2000-05)": "VVTL-i GT-S — the last Celica",
+    "MR2 Spyder (ZZW30 · 2000-05)": "The last MR2 — soft top, mid-engine",
+    "86 (ZN6 · 2012-21)": "Scion FR-S / 86 — the RWD boxer icon",
+    "GR86 (ZN8 · 2022+)": "The current one — 2.4L, 228 hp",
 }
 TOYOTA_ENGINES = {
     "GR Corolla": ["1.6L Turbo"],
@@ -434,6 +438,10 @@ TOYOTA_ENGINES = {
     "Camry (XV10 · 1992-96)": ["2.2L (5S-FE)", "3.0L V6"],
     "Cressida (X80 · 1989-92)": ["3.0L (7M-GE)"],
     "Land Cruiser (80 Series · 1991-97)": ["4.0L (3F-E)", "4.5L (1FZ-FE)"],
+    "Celica (T230 · 2000-05)": ["1.8L 1ZZ-FE (GT)", "1.8L 2ZZ-GE VVTL-i (GT-S)"],
+    "MR2 Spyder (ZZW30 · 2000-05)": ["1.8L 1ZZ-FE"],
+    "86 (ZN6 · 2012-21)": ["2.0L Boxer (FA20)"],
+    "GR86 (ZN8 · 2022+)": ["2.4L Boxer (FA24)"],
 }
 
 
@@ -540,6 +548,10 @@ VW_MODEL_DESC = {
     "Corrado (1990-94)": "G60 supercharged, then VR6 SLC",
     "Passat (B3 · 1990-94)": "The 16v that brought Passat to America",
     "Scirocco (Mk2 · 1982-88)": "The last wedge — 16V from '86.5",
+    "Golf (Mk4 · 1999-05)": "The 1.8T GTI era — plus the R32",
+    "Jetta (Mk4 · 1999-05)": "1.8T-era sedan — GLX VR6 too",
+    "Golf GTI (Mk5 · 2006-09)": "200-hp 2.0T — the GTI returns",
+    "Rabbit (Mk5 · 2006-09)": "The 2.5 five-cylinder US Golf",
 }
 VW_ENGINES = {
     "Golf (Mk2 · 1985-92)": ["1.8L 8v", "1.8L 16v (GTI)", "2.0L 16v (GTI)"],
@@ -549,6 +561,10 @@ VW_ENGINES = {
     "Corrado (1990-94)": ["1.8L Supercharged (G60)", "2.8L VR6 (SLC)"],
     "Passat (B3 · 1990-94)": ["2.0L 16v", "2.8L VR6"],
     "Scirocco (Mk2 · 1982-88)": ["1.8L 8v", "1.8L 16v"],
+    "Golf (Mk4 · 1999-05)": ["2.0L 8v", "1.8T (GTI)", "2.8L VR6", "3.2L VR6 (R32)"],
+    "Jetta (Mk4 · 1999-05)": ["2.0L 8v", "1.8T", "2.8L VR6"],
+    "Golf GTI (Mk5 · 2006-09)": ["2.0T FSI"],
+    "Rabbit (Mk5 · 2006-09)": ["2.5L 5-cyl"],
 }
 
 
@@ -813,7 +829,7 @@ _EMOJI_RULES = [
     (("gr corolla", "gr86", "gr yaris", "supra", "mx-5", "mx5", "miata",
       "86", "brz", "type r", "sti", "lancer evolution", "evo", "civic si",
       "veloster n", "focus rs", "golf r", "mr2", "celica", "corrado",
-      "scirocco"), "🏎️"),
+      "scirocco", "gti"), "🏎️"),
     (("tacoma", "tundra", "hilux", "ranger", "frontier", "ridgeline",
       "f-150", "f150", "f-250", "f250", "f-350", "silverado", "sierra",
       "ram 1500", "ram 2500", "ram 3500", "gladiator", "canyon",
