@@ -253,7 +253,7 @@ class EventPoster(commands.Cog):
             await ctx.send(msg)
         return allowed
 ### NEEDED
-    @commands.hybrid_group(name="event")
+    @commands.group(name="event")
     @commands.guild_only()
     async def event_commands(self, ctx: commands.Context):
         """All event related commands."""

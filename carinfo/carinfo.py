@@ -4,15 +4,15 @@ Commands:
   ?caradd      add a car to your garage (interactive flow — brand, model, tune, mods)
   ?garage      show your garage: cars, mods, tune status
   ?carremove   scrap a car from your garage (with confirmation)
-  ?carrev      update a car's tune revision (hybrid: prefix and /)
-  ?cartune     set whether a car is currently tuned (hybrid: prefix and /)
+  ?carrev      update a car's tune revision
+  ?cartune     set whether a car is currently tuned
   ?carmodadd   add mods to one of your cars (interactive menu, or by hand)
   ?carmoddel   remove mods from one of your cars (menu, or by hand)
   ?db          owner-only database management panel
 """
 
 import discord
-from discord import ui, app_commands
+from discord import ui
 from redbot.core import commands, Config
 
 from .carmodels_obj import UserCarInfo, CarAddStart, ScrapConfirm, ModPicker, _car_label, _car_emoji
@@ -194,15 +194,10 @@ class CarInfo(commands.Cog):
         view.add_item(select)
         await ctx.send("Choose a car to scrap from your garage:", view=view)
 
-    @commands.hybrid_command(
-        name="carrev", description="Update the tune revision of one of your cars!"
-    )
-    @app_commands.describe(
-        model_name='The model of your car. Ex. "Mazda3".',
-        new_revision='The new revision version. Ex. "1.0", "1.1", "2.3" (the "v" is optional)',
-    )
+    @commands.command(name="carrev")
     async def carrev(self, ctx: commands.Context, model_name: str, new_revision: str):
-        async with ctx.typing():  # Needed for "/" commands to work in this context
+        """Update the tune revision of one of your cars!"""
+        async with ctx.typing():
             try:
                 new_revision = normalize_revision(new_revision)
             except ValueError as e:
@@ -224,14 +219,9 @@ class CarInfo(commands.Cog):
             except DatabaseNotConfigured:
                 await ctx.send(DB_NOT_SET_UP)
 
-    @commands.hybrid_command(
-        name="cartune", description="Set whether one of your cars is currently tuned!"
-    )
-    @app_commands.describe(
-        model_name='The model of your car. Ex. "Mazda3".',
-        tuned='yes/no — is the car tuned right now?',
-    )
+    @commands.command(name="cartune")
     async def cartune(self, ctx: commands.Context, model_name: str, tuned: str):
+        """Set whether one of your cars is currently tuned!"""
         answer = tuned.strip().lower()
         if answer in ("yes", "y", "on", "true", "tuned"):
             want = True
