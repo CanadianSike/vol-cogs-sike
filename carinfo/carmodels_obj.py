@@ -139,6 +139,15 @@ class CarBrands(GarageView):
             content="Pick your Toyota model:", view=ToyotaList(self.car)
         )
 
+    @discord.ui.button(label="Volkswagen", style=discord.ButtonStyle.primary)
+    async def vw_callback(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await self._check_member(interaction):
+            return
+        self.car.vendor = "Volkswagen"
+        await interaction.response.edit_message(
+            content="Pick your Volkswagen model:", view=VWList(self.car)
+        )
+
 
 #*************************************************************************************************
 # Private flow gate — ?caradd posts this one public message; the real dropdowns
@@ -403,12 +412,28 @@ TOYOTA_MODEL_DESC = {
     "Corolla": "Compact sedan/hatchback",
     "Tacoma": "Midsize pickup",
     "4Runner": "Half SUV, half truck, all problem child",
+    "Corolla (AE86 · 1984-87)": "Hachi-roku — RWD twin-cam, the Initial D car",
+    "Supra (A80 · 1993-98)": "2JZ inline-six — the twin-turbo legend",
+    "MR2 (AW11 · 1985-89)": "Mid-engine original — light, silly, wonderful",
+    "MR2 (W20 · 1991-95)": "The turbo one — 3S-GTE, 200 hp",
+    "Celica (T200 · 1994-99)": "Four round headlamps — ST and GT",
+    "Camry (XV10 · 1992-96)": "Wide-body midsize — 5S-FE four or V6",
+    "Cressida (X80 · 1989-92)": "RWD 7M-GE inline-six — the last Cressida",
+    "Land Cruiser (80 Series · 1991-97)": "Solid-axle overland legend — FJ80 then FZJ80",
 }
 TOYOTA_ENGINES = {
     "GR Corolla": ["1.6L Turbo"],
     "Corolla": ["1.8L", "2.0L"],
     "Tacoma": ["2.4L Turbo", "3.5L V6"],
     "4Runner": ["2.4L Turbo", "4.0L V6"],
+    "Corolla (AE86 · 1984-87)": ["1.6L 4A-GE (GT-S)", "1.6L 4A-C (SR5)"],
+    "Supra (A80 · 1993-98)": ["3.0L (2JZ-GE)", "3.0L Twin-Turbo (2JZ-GTE)"],
+    "MR2 (AW11 · 1985-89)": ["1.6L (4A-GE)", "1.6L Supercharged (4A-GZE)"],
+    "MR2 (W20 · 1991-95)": ["2.2L (5S-FE)", "2.0L Turbo (3S-GTE)"],
+    "Celica (T200 · 1994-99)": ["1.8L (7A-FE ST)", "2.2L (5S-FE GT)"],
+    "Camry (XV10 · 1992-96)": ["2.2L (5S-FE)", "3.0L V6"],
+    "Cressida (X80 · 1989-92)": ["3.0L (7M-GE)"],
+    "Land Cruiser (80 Series · 1991-97)": ["4.0L (3F-E)", "4.5L (1FZ-FE)"],
 }
 
 
@@ -502,6 +527,122 @@ class ToyotaList(GarageView):
         await interaction.response.edit_message(
             content="Are you currently tuned?", view=IsTunedButtons(self.car)
         )
+
+
+#*************************************************************************************************
+# Volkswagen model + engine selection
+#*************************************************************************************************
+VW_MODEL_DESC = {
+    "Golf (Mk2 · 1985-92)": "GTI-era hot hatch — 8v then 16v",
+    "Golf (Mk3 · 1993-99)": "GTI 8v or VR6 — US never got the 16v",
+    "Jetta (Mk2 · 1985-92)": "GLI 16v — the budget hot-sedan era",
+    "Jetta (Mk3 · 1993-99)": "Wolfsburg Edition era — GLX VR6",
+    "Corrado (1990-94)": "G60 supercharged, then VR6 SLC",
+    "Passat (B3 · 1990-94)": "The 16v that brought Passat to America",
+    "Scirocco (Mk2 · 1982-88)": "The last wedge — 16V from '86.5",
+}
+VW_ENGINES = {
+    "Golf (Mk2 · 1985-92)": ["1.8L 8v", "1.8L 16v (GTI)", "2.0L 16v (GTI)"],
+    "Golf (Mk3 · 1993-99)": ["2.0L 8v", "2.8L VR6 (GTI)"],
+    "Jetta (Mk2 · 1985-92)": ["1.8L 8v", "1.8L 16v (GLI)", "2.0L 16v (GLI)"],
+    "Jetta (Mk3 · 1993-99)": ["2.0L 8v", "2.8L VR6 (GLX)"],
+    "Corrado (1990-94)": ["1.8L Supercharged (G60)", "2.8L VR6 (SLC)"],
+    "Passat (B3 · 1990-94)": ["2.0L 16v", "2.8L VR6"],
+    "Scirocco (Mk2 · 1982-88)": ["1.8L 8v", "1.8L 16v"],
+}
+
+
+class VWList(GarageView):
+    """Volkswagen model + engine selection.
+
+    Built dynamically (same pattern as ToyotaList): the engine dropdown only
+    shows engines for the currently selected model. Before a model is picked
+    there is no engine dropdown and no Confirm.
+    """
+
+    def __init__(self, car_obj):
+        super().__init__(car_obj)
+
+        model_select = discord.ui.Select(
+            placeholder="Select your Model",
+            options=[
+                discord.SelectOption(
+                    label=model,
+                    description=desc,
+                    default=(model == car_obj.model),
+                )
+                for model, desc in VW_MODEL_DESC.items()
+            ],
+        )
+        model_select.callback = self._on_model
+        self.model_select = model_select
+        self.add_item(model_select)
+
+        engines = VW_ENGINES.get(car_obj.model)
+        if engines:
+            engine_select = discord.ui.Select(
+                placeholder=f"Select engine size — {car_obj.model}",
+                options=[
+                    discord.SelectOption(
+                        label=e, description=f"{e} engine option"
+                    )
+                    for e in engines
+                ],
+            )
+            engine_select.callback = self._on_engine
+            self.engine_select = engine_select
+            self.add_item(engine_select)
+
+        back = discord.ui.Button(
+            label="Go back", style=discord.ButtonStyle.secondary
+        )
+        back.callback = self._on_back
+        self.add_item(back)
+
+        if engines:
+            confirm = discord.ui.Button(
+                label="Confirm", style=discord.ButtonStyle.success
+            )
+            confirm.callback = self._on_confirm
+            self.add_item(confirm)
+
+    async def _on_model(self, interaction):
+        if not await self._check_member(interaction):
+            return
+        picked = self.model_select.values[0]
+        if picked != self.car.model:
+            self.car.model = picked
+            self.car.engine_size = None  # old engine may not fit the new model
+        await interaction.response.edit_message(
+            content=f"**{picked}** selected — pick an engine size:",
+            view=VWList(self.car),
+        )
+
+    async def _on_engine(self, interaction):
+        if not await self._check_member(interaction):
+            return
+        self.car.engine_size = self.engine_select.values[0]
+        await interaction.response.defer()  # Stops the spinner; no extra message
+
+    async def _on_back(self, interaction):
+        if not await self._check_member(interaction):
+            return
+        await interaction.response.edit_message(
+            content="Pick your car brand:", view=CarBrands(self.car)
+        )
+
+    async def _on_confirm(self, interaction):
+        if not await self._check_member(interaction):
+            return
+        if self.car.model is None or self.car.engine_size is None:
+            await interaction.response.send_message(
+                "Please select both a model and an engine.", ephemeral=True
+            )
+            return
+        await interaction.response.edit_message(
+            content="Are you currently tuned?", view=IsTunedButtons(self.car)
+        )
+
 
 
 #*************************************************************************************************
@@ -671,7 +812,8 @@ _EMOJI_RULES = [
     # (keywords, emoji)
     (("gr corolla", "gr86", "gr yaris", "supra", "mx-5", "mx5", "miata",
       "86", "brz", "type r", "sti", "lancer evolution", "evo", "civic si",
-      "veloster n", "focus rs", "golf r"), "🏎️"),
+      "veloster n", "focus rs", "golf r", "mr2", "celica", "corrado",
+      "scirocco"), "🏎️"),
     (("tacoma", "tundra", "hilux", "ranger", "frontier", "ridgeline",
       "f-150", "f150", "f-250", "f250", "f-350", "silverado", "sierra",
       "ram 1500", "ram 2500", "ram 3500", "gladiator", "canyon",
