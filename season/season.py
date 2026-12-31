@@ -89,7 +89,7 @@ class Season(commands.Cog):
             if channel is not None:
                 await channel.send(text)
             elif interaction is not None:
-                await interaction.followup.send(text, ephemeral=True)
+                await interaction.followup.send(text)
         except discord.HTTPException:
             pass
 
@@ -296,10 +296,10 @@ class Season(commands.Cog):
                 return
             guild = interaction.guild
             if guild is None:
-                await interaction.response.send_message("Server commands only.", ephemeral=True)
+                await interaction.response.send_message("Server commands only.")
                 return
             if not await self._is_admin(interaction.user):
-                await interaction.response.send_message("❌ You need the season admin role for that.", ephemeral=True)
+                await interaction.response.send_message("❌ You need the season admin role for that.")
                 return
             await interaction.response.defer()
             gs = self._gs(guild.id)
@@ -316,16 +316,16 @@ class Season(commands.Cog):
             return
         guild = interaction.guild
         if guild is None:
-            await interaction.response.send_message("Server commands only.", ephemeral=True)
+            await interaction.response.send_message("Server commands only.")
             return
         if not await self._is_admin(interaction.user):
-            await interaction.response.send_message("❌ You need the season admin role for that.", ephemeral=True)
+            await interaction.response.send_message("❌ You need the season admin role for that.")
             return
         await interaction.response.defer()
         gs = self._gs(guild.id)
         active = list(gs["active"])
         if not active:
-            await interaction.followup.send("No seasons are on.", ephemeral=True)
+            await interaction.followup.send("No seasons are on.")
             return
         for pack in active:
             await self._turn_off(guild, gs, pack, None, interaction=interaction)
@@ -431,6 +431,8 @@ class Season(commands.Cog):
 
     async def _collision_flow(self, guild, gs, pack_name, images, collisions,
                               channel, user, interaction):
+        if channel is None and interaction is not None:
+            channel = interaction.channel
         if channel is None:
             channel = guild.system_channel or next(iter(guild.text_channels), None)
         if channel is None:
@@ -440,7 +442,7 @@ class Season(commands.Cog):
         requester_id = user.id
         preview = ", ".join(f"`{c}`" for c in collisions[:8])
         more = f" +{len(collisions) - 8} more" if len(collisions) > 8 else ""
-        warn = await channel.send(
+        warning = (
             f"⚠️ **{pack_name}**: {len(collisions)} emoji name(s) already exist here — {preview}{more}.\n"
             f"How should I handle the collisions? (expires in {int(FLOW_TIMEOUT / 60)} min)"
         )
@@ -448,7 +450,7 @@ class Season(commands.Cog):
         async def _allowed_click(interaction2: discord.Interaction) -> bool:
             if interaction2.user.id == requester_id or await self.bot.is_owner(interaction2.user):
                 return True
-            await interaction2.response.send_message("❌ Only whoever triggered this can use it.", ephemeral=True)
+            await interaction2.response.send_message("❌ Only whoever triggered this can use it.")
             return False
 
         async def fix_later(interaction2: discord.Interaction):
@@ -464,7 +466,7 @@ class Season(commands.Cog):
                 taken.add(cand.lower())
                 renames[old] = cand
             await interaction2.response.send_message(
-                f"⏩ Auto-renaming {len(collisions)} emojis, then uploading…", ephemeral=True)
+                f"⏩ Auto-renaming {len(collisions)} emojis, then uploading…")
             view.stop()
             await self._upload_pack(guild, gs, pack_name, images, renames, channel, None)
 
@@ -474,7 +476,7 @@ class Season(commands.Cog):
             if len(collisions) > MAX_RENAME_FIELDS:
                 await interaction2.response.send_message(
                     f"❌ {len(collisions)} collisions — too many to rename one-by-one (max {MAX_RENAME_FIELDS}). "
-                    "Use **Fix later** (auto-rename) or split the pack.", ephemeral=True)
+                    "Use **Fix later** (auto-rename) or split the pack.")
                 return
             modal = self._rename_modal(guild, gs, pack_name, images, collisions, channel, interaction2)
             await interaction2.response.send_modal(modal)
@@ -486,7 +488,12 @@ class Season(commands.Cog):
         b2.callback = fix_later
         view.add_item(b1)
         view.add_item(b2)
-        await warn.edit(view=view)
+        if interaction is not None:
+            # resolve the triggering interaction with the public warning + buttons
+            await interaction.followup.send(warning, view=view)
+        else:
+            warn = await channel.send(warning)
+            await warn.edit(view=view)
 
     def _rename_modal(self, guild, gs, pack_name, images, collisions, channel, trigger_interaction):
         cog = self
@@ -499,18 +506,16 @@ class Season(commands.Cog):
                     new = sanitize_name(self.children[i].value)
                     if len(new) < 2:
                         await interaction.response.send_message(
-                            f"❌ `{old}`: new name needs 2+ chars (a-z, 0-9, _). Run `?season on {pack_name}` to retry.",
-                            ephemeral=True)
+                            f"❌ `{old}`: new name needs 2+ chars (a-z, 0-9, _). Run `?season on {pack_name}` to retry.")
                         return
                     if new.lower() in taken:
                         await interaction.response.send_message(
-                            f"❌ `{new}` is taken (existing emoji or another rename). Run `?season on {pack_name}` to retry.",
-                            ephemeral=True)
+                            f"❌ `{new}` is taken (existing emoji or another rename). Run `?season on {pack_name}` to retry.")
                         return
                     taken.add(new.lower())
                     renames[old] = new
                 await interaction.response.send_message(
-                    f"🔧 Renaming {len(renames)} emojis, then uploading…", ephemeral=True)
+                    f"🔧 Renaming {len(renames)} emojis, then uploading…")
                 await cog._upload_pack(guild, gs, pack_name, images, renames, channel, None)
 
             async def on_timeout(self):
