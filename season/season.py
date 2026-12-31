@@ -337,12 +337,12 @@ class Season(commands.Cog):
         for name in sorted(packs):
             display = str(packs[name].get("name") or name)[:64]
             btn = discord.ui.Button(label=display, custom_id=f"season:toggle:{name}",
-                                    style=discord.ui.ButtonStyle.primary)
+                                    style=discord.ButtonStyle.primary)
             btn.callback = self._make_panel_callback(name)
             view.add_item(btn)
         if packs:
             off = discord.ui.Button(label="Off all", custom_id="season:offall",
-                                    style=discord.ui.ButtonStyle.danger, emoji="🚫")
+                                    style=discord.ButtonStyle.danger, emoji="🚫")
             off.callback = self._offall_callback
             view.add_item(off)
         return view
@@ -480,9 +480,9 @@ class Season(commands.Cog):
             await interaction2.response.send_modal(modal)
 
         view = discord.ui.View(timeout=FLOW_TIMEOUT)
-        b1 = discord.ui.Button(label="🔧 Fix now — rename", style=discord.ui.ButtonStyle.success)
+        b1 = discord.ui.Button(label="🔧 Fix now — rename", style=discord.ButtonStyle.success)
         b1.callback = fix_now
-        b2 = discord.ui.Button(label="⏩ Fix later — auto-rename", style=discord.ui.ButtonStyle.secondary)
+        b2 = discord.ui.Button(label="⏩ Fix later — auto-rename", style=discord.ButtonStyle.secondary)
         b2.callback = fix_later
         view.add_item(b1)
         view.add_item(b2)
