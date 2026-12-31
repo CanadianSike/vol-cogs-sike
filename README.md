@@ -1,6 +1,6 @@
 # vol-cogs-sike
 
-Cogs for [Red-DiscordBot](https://reddiscordbot.com). Home of the garage + fuel stack, plus the upstream Flip-volunteers collection this fork started from.
+Red-DiscordBot cogs — a fork of [Flip-volunteers/vol-cogs](https://github.com/Flip-volunteers/vol-cogs) with garage and fuel cogs added.
 
 **Requires:** Red 3.5+ · Python 3.11 for `fuel` (3.9 for `carinfo`) · a PostgreSQL database for the garage/fuel cogs (`psycopg2-binary` is the only pip dependency).
 
