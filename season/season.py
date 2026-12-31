@@ -17,6 +17,7 @@ from redbot.core import commands, Config
 
 from .packs import (
     PackError,
+    delete_pack,
     ensure_dirs,
     guild_state,
     list_packs,
@@ -32,6 +33,7 @@ CREATE_DELAY = 1.0        # seconds between emoji creates (per-guild rate limits
 DELETE_DELAY = 0.6        # seconds between emoji deletes
 MAX_RENAME_FIELDS = 5     # modal input cap for the fix-now rename dialog
 FLOW_TIMEOUT = 180.0      # seconds the collision A/B buttons stay live
+PANEL_BUTTON_TTL = 60.0   # seconds panel buttons stay live before auto-removal
 
 
 class Season(commands.Cog):
@@ -43,6 +45,7 @@ class Season(commands.Cog):
         self.config.register_global(admin_roles=[])
         self.state = load_state()
         self._panel_view: Optional[discord.ui.View] = None
+        self._panel_removal_tasks: dict = {}
         self._unloaded = False
 
     # ---------------------------------------------------------------- utils
@@ -182,6 +185,7 @@ class Season(commands.Cog):
         else:
             await msg.edit(embed=embed, view=self._panel_view)
             gs["panel_channel_id"] = ctx.channel.id
+        self._schedule_panel_expiry(ctx.guild.id, msg)
         save_state(self.state)
 
     @season.command(name="on")
@@ -234,6 +238,51 @@ class Season(commands.Cog):
         gs["panel_channel_id"] = None
         save_state(self.state)
         await ctx.send("🌙 All seasons off; panel removed.")
+
+    @season.command(name="delete")
+    async def season_delete(self, ctx, pack: str):
+        """Delete a stored pack — removes its emojis from every server + the zip."""
+        if ctx.guild is None:
+            await ctx.send("Server commands only.")
+            return
+        if not await self._is_admin(ctx.author):
+            await ctx.send("❌ You need the season admin role (or be the owner) for that.")
+            return
+        pack = sanitize_name(pack)
+        if pack not in list_packs():
+            await ctx.send(f"❌ Unknown pack `{pack}` — run `?season` to see what's stored.")
+            return
+        removed = 0
+        for gid, gs in list(self.state.get("guilds", {}).items()):
+            if pack not in gs.get("active", []):
+                continue
+            guild = self.bot.get_guild(int(gid)) if str(gid).isdigit() else None
+            if guild is not None:
+                for eid in gs.get("pack_emojis", {}).get(pack, []):
+                    emoji = guild.get_emoji(int(eid)) if str(eid).isdigit() else None
+                    if emoji is None:
+                        continue
+                    try:
+                        await emoji.delete()
+                        removed += 1
+                    except discord.HTTPException:
+                        pass
+                    await asyncio.sleep(DELETE_DELAY)
+                await self._apply_nickname(guild)
+            gs["active"].remove(pack)
+            gs.get("pack_emojis", {}).pop(pack, None)
+        save_state(self.state)
+        try:
+            delete_pack(pack)
+        except OSError:
+            await ctx.send("❌ Could not delete the pack file (disk error).")
+            return
+        self._register_panel_view()
+        await self._refresh_panel(ctx.guild)
+        msg = f"🗑️ Deleted pack **{pack}**"
+        if removed:
+            msg += f" — removed {removed} emoji(s) across servers"
+        await ctx.send(msg + ".")
 
     @season.command(name="setrole")
     @commands.is_owner()
@@ -367,10 +416,31 @@ class Season(commands.Cog):
                 return
             msg = await ch.fetch_message(int(mid))
             await msg.edit(embed=self._panel_embed(guild, gs, list_packs()), view=self._panel_view)
+            self._schedule_panel_expiry(guild.id, msg)
         except (discord.NotFound, discord.HTTPException, ValueError):
             if mid:
                 gs["panel_message_id"] = None
                 save_state(self.state)
+
+    def _schedule_panel_expiry(self, guild_id, msg):
+        """Strip the panel's buttons PANEL_BUTTON_TTL seconds after the last post/refresh."""
+        old = self._panel_removal_tasks.get(guild_id)
+        if old is not None and not old.done():
+            old.cancel()
+
+        async def _strip():
+            try:
+                await asyncio.sleep(PANEL_BUTTON_TTL)
+            except asyncio.CancelledError:
+                return
+            try:
+                await msg.edit(view=None)  # view=None removes the buttons
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                pass
+            finally:
+                self._panel_removal_tasks.pop(guild_id, None)
+
+        self._panel_removal_tasks[guild_id] = asyncio.create_task(_strip())
 
     # --------------------------------------------------------------- toggle
 
@@ -660,3 +730,7 @@ class Season(commands.Cog):
         # buttons respond inertly instead of touching a dead cog.
         self._unloaded = True
         self._panel_view = None
+        for task in self._panel_removal_tasks.values():
+            if not task.done():
+                task.cancel()
+        self._panel_removal_tasks.clear()

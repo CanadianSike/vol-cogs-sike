@@ -188,6 +188,18 @@ def save_pack(filename: str, data: bytes) -> str:
     return pack_name
 
 
+def delete_pack(pack_name: str) -> bool:
+    """Remove a stored pack zip. Returns True if a file was deleted."""
+    name = sanitize_name(pack_name)
+    if not name:
+        return False
+    path = os.path.join(PACKS_DIR, name + ".zip")
+    if os.path.exists(path):
+        os.remove(path)
+        return True
+    return False
+
+
 def list_packs() -> dict:
     """{pack_name: manifest} for every stored zip, sorted by name."""
     ensure_dirs()
