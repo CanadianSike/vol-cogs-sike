@@ -1,2 +1,5 @@
 .vscode/
 *.code-workspace
+season/packs/
+season/season_state.json
+__pycache__/
